@@ -39,7 +39,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import static java.util.Objects.requireNonNull;
 
@@ -130,31 +129,35 @@ public final class S3ClientBuilder implements Closeable {
     private CachedS3Client acquire(ConnectorSession session) {
         evictIdleEntries();
         String queryId = requireNonNull(session.getQueryId(), "queryId is null");
-        return clients.compute(queryId, (id, existing) -> {
+        var entry = clients.compute(queryId, (id, existing) -> {
             if (existing == null) {
                 return new CachedS3Client(createClient(session));
             }
             existing.acquire();
             return existing;
         });
-    }
-
-    private void release(String queryId, CachedS3Client entry) {
-        entry.release();
-        entry.touch();
+        // A concurrent shutdown may have drained the map during client construction.
+        if (closed.get()) {
+            clients.remove(queryId, entry);
+            entry.forceClose();
+            throw new IllegalStateException("S3ClientBuilder is closed");
+        }
+        return entry;
     }
 
     private void evictIdleEntries() {
         long now = System.currentTimeMillis() / 1000L;
-        AtomicInteger evicted = new AtomicInteger();
-        clients.forEach((queryId, entry) -> {
-            if (entry.isExpired(now, IDLE_EVICTION_DELAY_SECONDS) && clients.remove(queryId, entry)) {
-                entry.forceClose();
-                evicted.incrementAndGet();
+        for (var item : clients.entrySet()) {
+            var entry = item.getValue();
+            if (!entry.isExpired(now, IDLE_EVICTION_DELAY_SECONDS)) {
+                continue;
             }
-        });
-        if (evicted.get() > 0) {
-            logger.info("Evicted %s idle S3 client(s) from cache", evicted.get());
+            // Recheck under the same per-query lock as acquire, then close outside it.
+            var retained = clients.computeIfPresent(item.getKey(), (_, current) ->
+                    current == entry && current.isExpired(now, IDLE_EVICTION_DELAY_SECONDS) ? null : current);
+            if (retained == null) {
+                entry.forceClose();
+            }
         }
     }
 
@@ -245,12 +248,10 @@ public final class S3ClientBuilder implements Closeable {
     }
 
     public final class SessionClient implements Closeable {
-        private final String queryId;
         private final CachedS3Client entry;
         private boolean closed;
 
         private SessionClient(ConnectorSession session) {
-            this.queryId = session.getQueryId();
             this.entry = acquire(session);
         }
 
@@ -334,12 +335,12 @@ public final class S3ClientBuilder implements Closeable {
         }
 
         @Override
-        public void close() {
+        public synchronized void close() {
             if (closed) {
                 return;
             }
             closed = true;
-            release(queryId, entry);
+            entry.release();
         }
 
         private ResponseInputStream<GetObjectResponse> openObjectStream(
@@ -376,7 +377,7 @@ public final class S3ClientBuilder implements Closeable {
 
     private final class CachedS3Client {
         private final S3Client client;
-        private volatile long lastUsedAtSeconds = System.currentTimeMillis() / 1000L;
+        private long lastUsedAtSeconds = System.currentTimeMillis() / 1000L;
         private int references = 1;
         private boolean closed;
 
@@ -397,10 +398,6 @@ public final class S3ClientBuilder implements Closeable {
                 throw new IllegalStateException("S3 client entry reference count underflow");
             }
             references--;
-            lastUsedAtSeconds = System.currentTimeMillis() / 1000L;
-        }
-
-        private synchronized void touch() {
             lastUsedAtSeconds = System.currentTimeMillis() / 1000L;
         }
 
