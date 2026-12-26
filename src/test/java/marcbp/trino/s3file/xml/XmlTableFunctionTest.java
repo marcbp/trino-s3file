@@ -8,6 +8,7 @@ import io.trino.spi.function.table.Descriptor;
 import io.trino.spi.function.table.ScalarArgument;
 import io.trino.spi.function.table.TableFunctionAnalysis;
 import io.trino.spi.type.VarcharType;
+import marcbp.trino.s3file.file.AbstractTextFilePageSource.RecordReadResult;
 import marcbp.trino.s3file.file.Compression;
 import marcbp.trino.s3file.file.FileSelection;
 import marcbp.trino.s3file.file.FileSplit;
@@ -35,6 +36,7 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -331,9 +333,9 @@ class XmlTableFunctionTest {
             var reader = XmlFormatSupport.newXmlReader(new BufferedReader(new StringReader(xml)));
             try {
                 var row = XmlFormatSupport.readNextRecord(reader, schema, "item", false);
-                assertFalse(row.valid());
-                assertNull(row.values()[0]);
-                assertTrue(row.values()[1].contains("extra"));
+                String[] values = producedValues(row);
+                assertNull(values[0]);
+                assertTrue(values[1].contains("extra"));
             }
             finally {
                 reader.close();
@@ -356,30 +358,26 @@ class XmlTableFunctionTest {
                 new Column("name", ColumnSource.ELEMENT, "name"),
                 new Column("text", ColumnSource.TEXT, "")));
 
-        XmlFormatSupport.RowExtraction withoutNull = XmlFormatSupport.readNextRecord(
+        var withoutNull = XmlFormatSupport.readNextRecord(
                 XmlFormatSupport.newXmlReader(new BufferedReader(new StringReader(xml))),
                 schema,
                 "item",
                 false);
-        assertFalse(withoutNull.done());
-        assertTrue(withoutNull.valid());
-        assertArrayEquals(new String[] {"", "", null}, withoutNull.values());
+        assertArrayEquals(new String[] {"", "", null}, producedValues(withoutNull));
 
-        XmlFormatSupport.RowExtraction withNull = XmlFormatSupport.readNextRecord(
+        var withNull = XmlFormatSupport.readNextRecord(
                 XmlFormatSupport.newXmlReader(new BufferedReader(new StringReader(xml))),
                 schema,
                 "item",
                 true);
-        assertFalse(withNull.done());
-        assertTrue(withNull.valid());
-        assertArrayEquals(new String[] {null, null, null}, withNull.values());
+        assertArrayEquals(new String[] {null, null, null}, producedValues(withNull));
 
-        XmlFormatSupport.RowExtraction finished = XmlFormatSupport.readNextRecord(
+        var finished = XmlFormatSupport.readNextRecord(
                 XmlFormatSupport.newXmlReader(new BufferedReader(new StringReader("<items></items>"))),
                 schema,
                 "item",
                 true);
-        assertTrue(finished.done());
+        assertInstanceOf(RecordReadResult.End.class, finished);
     }
 
     @Test
@@ -397,19 +395,24 @@ class XmlTableFunctionTest {
                 new Column("name", ColumnSource.ELEMENT, "name")));
         XmlFormatSupport.Schema schema = XmlFormatSupport.appendRawColumn(baseSchema, "raw_row");
 
-        XmlFormatSupport.RowExtraction extraction = XmlFormatSupport.readNextRecord(
+        var extraction = XmlFormatSupport.readNextRecord(
                 XmlFormatSupport.newXmlReader(new BufferedReader(new StringReader(xml))),
                 schema,
                 "item",
                 false);
 
-        assertFalse(extraction.done());
-        assertFalse(extraction.valid());
-        String[] values = extraction.values();
+        String[] values = producedValues(extraction);
         assertNull(values[0]);
         assertNull(values[1]);
         String raw = values[2];
         assertTrue(raw.contains("<item"));
         assertTrue(raw.contains("<first>Nested</first>"));
+    }
+
+    private static String[] producedValues(RecordReadResult<String[]> result) {
+        if (result instanceof RecordReadResult.Produce(var values, _)) {
+            return values;
+        }
+        throw new AssertionError("Expected an XML row, got " + result);
     }
 }

@@ -281,11 +281,8 @@ public final class XmlTableFunction extends AbstractConnectorTableFunction {
                 return RecordReadResult.finished();
             }
             try {
-                XmlFormatSupport.RowExtraction row = XmlFormatSupport.readNextRecord(xmlReader, handle.schema(), handle.options().rowElement(), handle.options().emptyAsNull());
-                if (row.done()) {
-                    return RecordReadResult.finished();
-                }
-                return RecordReadResult.produce(row.values(), 0);
+                return XmlFormatSupport.readNextRecord(xmlReader, handle.schema(),
+                        handle.options().rowElement(), handle.options().emptyAsNull());
             }
             catch (XMLStreamException e) {
                 throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "Failed to read XML record for " + split.object().path(), e);

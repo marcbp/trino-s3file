@@ -2,6 +2,7 @@ package marcbp.trino.s3file.xml;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import marcbp.trino.s3file.file.AbstractTextFilePageSource.RecordReadResult;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -156,7 +157,7 @@ public final class XmlFormatSupport {
         }
     }
 
-    public static RowExtraction readNextRecord(XMLStreamReader reader, Schema schema, String rowElement, boolean emptyAsNull) throws XMLStreamException {
+    public static RecordReadResult<String[]> readNextRecord(XMLStreamReader reader, Schema schema, String rowElement, boolean emptyAsNull) throws XMLStreamException {
         while (reader.hasNext()) {
             int event = reader.next();
             if (event != XMLStreamConstants.START_ELEMENT) {
@@ -167,10 +168,10 @@ public final class XmlFormatSupport {
             }
             return extractRow(reader, schema, rowElement, emptyAsNull);
         }
-        return RowExtraction.finished();
+        return RecordReadResult.finished();
     }
 
-    private static RowExtraction extractRow(XMLStreamReader reader, Schema schema, String rowElement, boolean emptyAsNull) throws XMLStreamException {
+    private static RecordReadResult<String[]> extractRow(XMLStreamReader reader, Schema schema, String rowElement, boolean emptyAsNull) throws XMLStreamException {
         int columnCount = schema.columns().size();
         String[] values = new String[columnCount];
         boolean[] seen = new boolean[columnCount];
@@ -279,7 +280,7 @@ public final class XmlFormatSupport {
                         if (rawColumnIndex >= 0) {
                             values[rawColumnIndex] = invalid ? rawBuilder.toString() : null;
                         }
-                        return RowExtraction.row(values, !invalid);
+                        return RecordReadResult.produce(values, 0);
                     }
 
                     ElementFrame frame = frames.pop();
@@ -380,16 +381,6 @@ public final class XmlFormatSupport {
 
         boolean hasNestedContent() {
             return nestedContent;
-        }
-    }
-
-    public record RowExtraction(boolean done, String[] values, boolean valid) {
-        public static RowExtraction finished() {
-            return new RowExtraction(true, null, true);
-        }
-
-        public static RowExtraction row(String[] values, boolean valid) {
-            return new RowExtraction(false, values, valid);
         }
     }
 
