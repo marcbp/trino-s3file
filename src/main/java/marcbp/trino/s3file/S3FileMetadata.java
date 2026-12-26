@@ -57,10 +57,11 @@ final class S3FileMetadata implements ConnectorMetadata {
     @Override
     public ConnectorTableMetadata getTableMetadata(ConnectorSession session, ConnectorTableHandle tableHandle) {
         RuntimeTableHandle handle = requireHandle(tableHandle);
+        var types = handle.resolveColumnTypes();
         List<ColumnMetadata> columns = buildColumnHandles(handle).stream()
                 .map(columnHandle -> new ColumnMetadata(
                         columnHandle.getName(),
-                        handle.resolveColumnTypes().get(columnHandle.getOrdinalPosition())))
+                        types.get(columnHandle.getOrdinalPosition())))
                 .toList();
         return new ConnectorTableMetadata(getTableName(session, tableHandle), columns);
     }

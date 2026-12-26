@@ -19,34 +19,36 @@ import static java.util.Objects.requireNonNull;
  * Common connector table function handle metadata shared by text-backed functions.
  */
 public abstract class BaseTextFileHandle implements RuntimeTableHandle {
-    private final FileSelection selection;
+    sealed interface Source permits FileSelection, Worker {
+        String pathColumn();
+    }
+
+    private record Worker(String pathColumn) implements Source {}
+
+    private final Source source;
     private final ScanSettings scan;
-    private final String pathColumn;
 
     protected BaseTextFileHandle(FileSelection selection, ScanSettings scan) {
-        this.selection = requireNonNull(selection, "selection is null");
-        this.pathColumn = selection.pathColumn();
+        this.source = requireNonNull(selection, "selection is null");
         this.scan = requireNonNull(scan, "scan is null");
     }
 
-    // Worker handles only need the schema/options and the current split's object.
     protected BaseTextFileHandle(String pathColumn, ScanSettings scan) {
-        this.selection = null;
-        this.pathColumn = requireNonNull(pathColumn, "pathColumn is null");
+        this.source = new Worker(requireNonNull(pathColumn, "pathColumn is null"));
         this.scan = requireNonNull(scan, "scan is null");
     }
 
     @JsonIgnore
     public FileSelection selection() {
-        if (selection == null) {
-            throw new IllegalStateException("File selection is only available on the planning coordinator");
-        }
-        return selection;
+        return switch (source) {
+            case FileSelection selection -> selection;
+            case Worker _ -> throw new IllegalStateException("File selection is only available on the planning coordinator");
+        };
     }
 
     @JsonProperty("pathColumn")
     public String pathColumn() {
-        return pathColumn;
+        return source.pathColumn();
     }
 
     @JsonProperty("scan")

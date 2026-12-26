@@ -25,7 +25,7 @@ import static marcbp.trino.s3file.util.TableFunctionArguments.resolvePathColumn;
 /** The fixed object selection and provenance column for one query. */
 public record FileSelection(
         @JsonProperty("objects") List<S3ObjectRef> objects,
-        @JsonProperty("pathColumn") String pathColumn) {
+        @JsonProperty("pathColumn") String pathColumn) implements BaseTextFileHandle.Source {
 
     @JsonCreator
     public FileSelection {
