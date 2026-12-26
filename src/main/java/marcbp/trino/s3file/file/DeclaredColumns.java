@@ -2,7 +2,6 @@ package marcbp.trino.s3file.file;
 
 import io.airlift.slice.Slices;
 import io.trino.spi.TrinoException;
-import io.trino.spi.block.BlockBuilder;
 import io.trino.spi.function.table.Argument;
 import io.trino.spi.function.table.DescriptorArgument;
 import io.trino.spi.type.BigintType;
@@ -18,7 +17,6 @@ import io.trino.spi.type.TimestampType;
 import io.trino.spi.type.Timestamps;
 import io.trino.spi.type.TinyintType;
 import io.trino.spi.type.Type;
-import io.trino.spi.type.TypeUtils;
 import io.trino.spi.type.UuidType;
 import io.trino.spi.type.VarcharType;
 
@@ -65,21 +63,19 @@ public record DeclaredColumns(List<String> names, List<Type> types) {
         return new DeclaredColumns(List.copyOf(names), List.copyOf(types));
     }
 
-    public static void write(BlockBuilder output, Type type, String value, String name, String path) {
+    static Object convert(Type type, String value, String name, String path) {
         if (value == null) {
-            output.appendNull();
-            return;
+            return null;
         }
         try {
             if (type instanceof VarcharType varchar) {
                 if (!varchar.isUnbounded() && value.codePointCount(0, value.length()) > varchar.getBoundedLength()) {
                     throw new IllegalArgumentException("Value exceeds declared length");
                 }
-                varchar.writeSlice(output, Slices.utf8Slice(value));
-                return;
+                return Slices.utf8Slice(value);
             }
             String text = value.strip();
-            Object nativeValue = switch (type) {
+            return switch (type) {
                 case BooleanType _ -> {
                     if (!text.equalsIgnoreCase("true") && !text.equalsIgnoreCase("false")) {
                         throw new IllegalArgumentException("Expected true or false");
@@ -106,10 +102,18 @@ public record DeclaredColumns(List<String> names, List<Type> types) {
                 }
                 default -> throw new IllegalArgumentException("Unsupported column type");
             };
-            TypeUtils.writeNativeValue(type, output, nativeValue);
         }
         catch (RuntimeException e) {
-            throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "Cannot read column " + name + " as " + type + " in " + path, e);
+            throw new InvalidValue(name, type, path, e);
+        }
+    }
+
+    static final class InvalidValue extends TrinoException {
+        final String column;
+
+        InvalidValue(String column, Type type, String path, RuntimeException cause) {
+            super(INVALID_FUNCTION_ARGUMENT, "Cannot read column " + column + " as " + type + " in " + path, cause);
+            this.column = column;
         }
     }
 }

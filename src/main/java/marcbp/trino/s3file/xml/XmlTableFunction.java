@@ -46,6 +46,7 @@ import static io.airlift.slice.SizeOf.sizeOfCharArray;
 import static io.trino.spi.StandardErrorCode.INVALID_FUNCTION_ARGUMENT;
 import static java.util.Objects.requireNonNull;
 import static marcbp.trino.s3file.util.TableFunctionArguments.columnsArgumentSpecification;
+import static marcbp.trino.s3file.util.TableFunctionArguments.onErrorArgumentSpecification;
 import static marcbp.trino.s3file.util.TableFunctionArguments.encodingArgumentSpecification;
 import static marcbp.trino.s3file.util.TableFunctionArguments.fileArguments;
 import static marcbp.trino.s3file.util.TableFunctionArguments.optionalBoolean;
@@ -60,7 +61,6 @@ public final class XmlTableFunction extends AbstractConnectorTableFunction {
     private static final String ROW_ELEMENT_ARGUMENT = "ROW_ELEMENT";
     private static final String INCLUDE_TEXT_ARGUMENT = "INCLUDE_TEXT";
     private static final String EMPTY_AS_NULL_ARGUMENT = "EMPTY_AS_NULL";
-    private static final String INVALID_ROW_COLUMN_ARGUMENT = "INVALID_ROW_COLUMN";
 
     private static final Logger logger = Logger.get(XmlTableFunction.class);
     private final S3ClientBuilder s3ClientBuilder;
@@ -91,12 +91,8 @@ public final class XmlTableFunction extends AbstractConnectorTableFunction {
                                 .type(VarcharType.VARCHAR)
                                 .defaultValue(Slices.utf8Slice("false"))
                                 .build(),
-                        ScalarArgumentSpecification.builder()
-                                .name(INVALID_ROW_COLUMN_ARGUMENT)
-                                .type(VarcharType.VARCHAR)
-                                .defaultValue(Slices.utf8Slice("_errors"))
-                                .build(),
-                        columnsArgumentSpecification()
+                        columnsArgumentSpecification(),
+                        onErrorArgumentSpecification()
                 ),
                 ReturnTypeSpecification.GenericTable.GENERIC_TABLE);
         this.s3ClientBuilder = requireNonNull(s3ClientBuilder, "s3ClientBuilder is null");
@@ -109,12 +105,12 @@ public final class XmlTableFunction extends AbstractConnectorTableFunction {
                                          Map<String, Argument> arguments,
                                          ConnectorAccessControl accessControl) {
         String s3Path = requirePath(arguments);
+        var mode = ScanSettings.errorMode(arguments);
         var declared = DeclaredColumns.from(arguments);
         Charset charset = resolveEncoding(arguments);
         String rowElement = resolveRowElement(arguments);
         boolean includeText = resolveIncludeText(arguments);
         boolean emptyAsNull = resolveEmptyAsNull(arguments);
-        String invalidRowColumn = resolveInvalidRowColumn(arguments);
 
         XmlFormatSupport.Schema schema;
         FileSelection selection;
@@ -131,9 +127,6 @@ public final class XmlTableFunction extends AbstractConnectorTableFunction {
             else {
                 schema = XmlFormatSupport.Schema.declared(declared, includeText);
             }
-            if (!invalidRowColumn.isEmpty()) {
-                schema = XmlFormatSupport.appendRawColumn(schema, invalidRowColumn);
-            }
         }
         catch (IOException e) {
             logger.error(e, "Failed to infer XML schema for %s", s3Path);
@@ -145,9 +138,9 @@ public final class XmlTableFunction extends AbstractConnectorTableFunction {
         logger.info("Detected %s XML field(s) for %s", columnNames.size(), s3Path);
         Handle handle = new Handle(
                 selection,
-                new ScanSettings(Integer.MAX_VALUE, pageSettings, charset.name()),
+                new ScanSettings(Integer.MAX_VALUE, pageSettings, charset.name(), mode),
                 schema,
-                new XmlOptions(rowElement, emptyAsNull, invalidRowColumn.isEmpty() ? null : invalidRowColumn));
+                new XmlOptions(rowElement, emptyAsNull));
         return TableFunctionAnalysis.builder()
                 .returnedType(Descriptor.descriptor(handle.columnNames(), handle.resolveColumnTypes()))
                 .handle(handle)
@@ -170,10 +163,6 @@ public final class XmlTableFunction extends AbstractConnectorTableFunction {
         return optionalBoolean(arguments, EMPTY_AS_NULL_ARGUMENT, false);
     }
 
-    private static String resolveInvalidRowColumn(Map<String, Argument> arguments) {
-        return optionalString(arguments, INVALID_ROW_COLUMN_ARGUMENT, "").trim();
-    }
-
     private static XmlFormatSupport.Schema filterTextColumn(XmlFormatSupport.Schema schema) {
         List<XmlFormatSupport.Column> filtered = new ArrayList<>();
         for (XmlFormatSupport.Column column : schema.columns()) {
@@ -190,12 +179,10 @@ public final class XmlTableFunction extends AbstractConnectorTableFunction {
 
     public record XmlOptions(
             @JsonProperty("rowElement") String rowElement,
-            @JsonProperty("emptyAsNull") boolean emptyAsNull,
-            @JsonProperty("invalidRowColumn") String invalidRowColumn) {
+            @JsonProperty("emptyAsNull") boolean emptyAsNull) {
         @JsonCreator
         public XmlOptions {
             rowElement = requireNonNull(rowElement, "rowElement is null");
-            invalidRowColumn = invalidRowColumn == null ? "" : invalidRowColumn;
         }
     }
 
@@ -292,7 +279,7 @@ public final class XmlTableFunction extends AbstractConnectorTableFunction {
             }
             try {
                 return XmlFormatSupport.readNextRecord(xmlReader, handle.schema(),
-                        handle.options().rowElement(), handle.options().emptyAsNull());
+                        handle.options().rowElement(), handle.options().emptyAsNull(), handle.scan().capture());
             }
             catch (XMLStreamException e) {
                 throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "Failed to read XML record for " + split.object().path(), e);

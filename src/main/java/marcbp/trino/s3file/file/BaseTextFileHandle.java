@@ -77,6 +77,12 @@ public abstract class BaseTextFileHandle implements RuntimeTableHandle {
     @JsonIgnore
     public final List<String> columnNames() {
         var names = new ArrayList<>(dataColumnNames());
+        if (scan.capture()) {
+            if (names.stream().anyMatch("_errors"::equalsIgnoreCase)) {
+                throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "Capture conflicts with data column _errors");
+            }
+            names.add("_errors");
+        }
         if (!pathColumn().isEmpty()) {
             if (names.stream().anyMatch(name -> name.equalsIgnoreCase(pathColumn()))) {
                 throw new TrinoException(INVALID_FUNCTION_ARGUMENT,
@@ -90,6 +96,9 @@ public abstract class BaseTextFileHandle implements RuntimeTableHandle {
     @JsonIgnore
     public final List<Type> resolveColumnTypes() {
         var types = new ArrayList<>(dataColumnTypes());
+        if (scan.capture()) {
+            types.add(VarcharType.VARCHAR);
+        }
         if (!pathColumn().isEmpty()) {
             types.add(VarcharType.VARCHAR);
         }

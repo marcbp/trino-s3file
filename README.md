@@ -5,7 +5,7 @@
 
 A Trino connector for ad-hoc exploration, validation, or lightweight ingestion of JSON/CSV/TXT/XML S3 object files:
 
-- **Schema on read** — infer columns or [declare their names and SQL types](#declare-an-explicit-schema).
+- **Schema on read** — infer columns or declare their names and SQL types.
 - **Parameterized table functions**: pass parsing tweaks per query without redeploying.
 - **Distributed processing**: workers stream byte ranges concurrently so oversized files stay readable.
 - **Compressed reads**: stream compressed files and distribute multi-file reads across workers.
@@ -107,7 +107,6 @@ FROM TABLE(
         path => 's3://mybucket/data*.xml',
         row_element => 'employee', -- element treated as one row
         empty_as_null => 'true',  -- convert empty strings to NULL when set to 'true'
-        invalid_row_column => '', -- disable the default raw-error column for this example
         encoding => 'UTF-8'
     )
 );
@@ -117,14 +116,11 @@ FROM TABLE(
 - `row_element` (optional, default `'row'`): element name that represents one logical row; only direct children of that element become columns.
 - `include_text` (optional, default `'false'`): expose mixed-content text (outside child elements) as an extra column named `text`.
 - `empty_as_null` (optional, default `'false'`): convert empty attribute/element values to `NULL`.
-- `invalid_row_column` (optional, default `'_errors'`): adds a `VARCHAR` column that receives the raw XML whenever a row cannot be projected (unexpected nesting, unknown fields, etc.). Use an empty string to disable it.
 - `encoding` (optional, default `'UTF-8'`): character set for decoding the file.
 
 Attributes are automatically projected as columns prefixed with `@`, while first-level child elements become `VARCHAR` columns. Nested structures are not flattened; compute additional parsing in SQL as needed.
 
 `include_text` is useful for XML elements that interleave literal text with child nodes. For example, the snippet `<entry status="new">Reminder<message>Hello</message></entry>` yields columns `@status = 'new'`, `message = 'Hello'`, and, when `include_text => 'true'`, `text = 'Reminder'`.
-
-Set `invalid_row_column` to keep malformed rows instead of failing the query. Those rows are emitted with `NULL` for projected fields and the raw XML in the dedicated column, which can then be inspected or reprocessed. Combine it with `empty_as_null => 'true'` to turn empty strings into SQL `NULL` while still capturing the original payload.
 
 `xml.load` currently processes one object as a single split. This is an intentional product limitation: unlike the line-oriented `txt`, `csv`, and `json` readers, XML parsing is not range-splittable here. Large XML objects therefore run on a single worker split, with lower parallelism and a stronger need to size memory and query timeouts accordingly.
 
@@ -286,10 +282,32 @@ FROM TABLE(s3file.json.load(
 
 - CSV maps fields by position. Declare every field in file order. With `header => 'true'`, the reader checks the header width and skips it. The descriptor supplies the names.
 - JSON and XML match names case-insensitively. Missing fields become `NULL` and undeclared fields are ignored.
-- XML uses `"@id"` for an attribute, `id` for a child element and `text` for direct text when `include_text => 'true'`. The existing `invalid_row_column` option still applies.
+- XML uses `"@id"` for an attribute, `id` for a child element and `text` for direct text when `include_text => 'true'`.
 
 Each name must be unique and have a type. Supported types are `VARCHAR` (including bounded lengths), `BOOLEAN`, `TINYINT`, `SMALLINT`, `INTEGER`, `BIGINT`, `DOUBLE`, `DECIMAL(p,s)`, `DATE`, `TIMESTAMP(p)` (0–9) and `UUID`.
-Use ISO dates and timestamps without a time zone, such as `2026-03-01 12:34:56.123`. Invalid conversions fail the query.
+Use ISO dates and timestamps without a time zone, such as `2026-03-01 12:34:56.123`. Invalid conversions follow `on_error`.
+
+## Handle row errors
+
+CSV, JSON and XML accept `on_error` with three modes.
+
+| Mode | Result |
+| --- | --- |
+| `fail` (default) | Stop at the first invalid record. |
+| `skip` | Discard invalid records and continue. |
+| `capture` | Return invalid records with all data columns set to `NULL`, preserve the source path when enabled and add a JSON diagnostic in the `VARCHAR` column `_errors`. Valid records have `_errors IS NULL`. |
+
+```sql
+SELECT "$path", json_extract_scalar(_errors, '$.raw') AS rejected_record, _errors
+FROM TABLE(s3file.csv.load(
+    path => 's3://mybucket/orders/*.csv',
+    columns => DESCRIPTOR(id BIGINT, amount DECIMAL(12,2)),
+    on_error => 'capture'
+))
+WHERE _errors IS NOT NULL;
+```
+
+`_errors` contains `code`, `column`, `message` and `raw`.  S3 read failures and malformed XML documents stop the query in every mode.
 
 ## Read multiple files
 
@@ -303,7 +321,7 @@ FROM TABLE(s3file.json.load(path => 's3://mybucket/events/{,**/}*.jsonl'));
 - `*` and `?` match within one path segment; `**` crosses `/`. Use `events/{,**/}*.jsonl` to include both direct children and subfolders; `events/**/*.jsonl` requires a subfolder. Classes (`[a-z]`), alternatives (`{csv,txt}`), and backslash escapes are supported; nested alternatives are not. Keys are matched verbatim, preserving consecutive `/`.
 - Set `glob => false` (default `true`) to read one exact S3 key, preserving special characters and backslashes without escaping.
 - `$path` contains the source S3 path. Rename it with `path_column => 'source_file'` or disable it with `path_column => ''`.
-- Without an explicit schema, one schema is inferred from the first usable file in key order, skipping empty files, then applied to all files without merging. Missing JSON/XML fields become NULL; incompatible rows fail the query unless XML error capture is enabled.
+- Without an explicit schema, one schema is inferred from the first usable file in key order, skipping empty files, then applied to all files without merging. Missing JSON/XML fields become NULL. Incompatible rows follow `on_error`.
 - Selection defaults to at most 10,000 files, configurable with the catalog property `s3.max-glob-files`; no matches fail the query. Each file retains its own splits, with one split per file for XML and multiline CSV.
 
 The listing is not transactional: concurrent additions or deletions can affect the selection, and changes to selected objects can fail the query.

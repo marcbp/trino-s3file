@@ -42,6 +42,11 @@ public final class TableFunctionArguments {
         return List.copyOf(arguments);
     }
 
+    public static ScalarArgumentSpecification onErrorArgumentSpecification() {
+        return ScalarArgumentSpecification.builder().name("ON_ERROR").type(VarcharType.VARCHAR)
+                .defaultValue(Slices.utf8Slice("fail")).build();
+    }
+
     public static DescriptorArgumentSpecification columnsArgumentSpecification() {
         return DescriptorArgumentSpecification.builder().name("COLUMNS").defaultValue(null).build();
     }

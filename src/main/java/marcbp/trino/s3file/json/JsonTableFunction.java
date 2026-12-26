@@ -45,6 +45,7 @@ import java.util.TreeMap;
 
 import static java.util.Objects.requireNonNull;
 import static marcbp.trino.s3file.util.TableFunctionArguments.columnsArgumentSpecification;
+import static marcbp.trino.s3file.util.TableFunctionArguments.onErrorArgumentSpecification;
 import static marcbp.trino.s3file.util.TableFunctionArguments.encodingArgumentSpecification;
 import static marcbp.trino.s3file.util.TableFunctionArguments.fileArguments;
 import static marcbp.trino.s3file.util.TableFunctionArguments.requirePath;
@@ -84,7 +85,8 @@ public final class JsonTableFunction extends AbstractConnectorTableFunction {
                                 .type(BigintType.BIGINT)
                                 .defaultValue(DEFAULT_SCHEMA_SAMPLE_ROWS)
                                 .build(),
-                        columnsArgumentSpecification()
+                        columnsArgumentSpecification(),
+                        onErrorArgumentSpecification()
                 ),
                 ReturnTypeSpecification.GenericTable.GENERIC_TABLE);
         this.s3ClientBuilder = requireNonNull(s3ClientBuilder, "s3ClientBuilder is null");
@@ -98,6 +100,7 @@ public final class JsonTableFunction extends AbstractConnectorTableFunction {
                                          Map<String, Argument> arguments,
                                          ConnectorAccessControl accessControl) {
         String s3Path = requirePath(arguments);
+        var mode = ScanSettings.errorMode(arguments);
         var declared = DeclaredColumns.from(arguments);
         Charset charset = resolveEncoding(arguments);
         int splitSizeBytes = resolveSplitSizeBytes(arguments, defaultSplitSizeBytes);
@@ -109,7 +112,7 @@ public final class JsonTableFunction extends AbstractConnectorTableFunction {
             selection = FileSelection.resolve(s3, s3Path, arguments);
             if (declared.names().isEmpty()) {
                 ColumnsMetadata metadata = selection.infer(s3, charset, (reader, object) ->
-                        JsonFormatSupport.inferColumns(reader, object.path(), schemaSampleRows));
+                        JsonFormatSupport.inferColumns(reader, object.path(), schemaSampleRows, mode == ScanSettings.ErrorMode.FAIL));
                 schema = new JsonSchema(metadata.names(), metadata.types());
             }
             else {
@@ -123,7 +126,7 @@ public final class JsonTableFunction extends AbstractConnectorTableFunction {
 
         Handle handle = new Handle(
                 selection,
-                new ScanSettings(splitSizeBytes, pageSettings, charset.name()),
+                new ScanSettings(splitSizeBytes, pageSettings, charset.name(), mode),
                 schema);
         return TableFunctionAnalysis.builder()
                 .returnedType(Descriptor.descriptor(handle.columnNames(), handle.resolveColumnTypes()))
@@ -245,13 +248,15 @@ public final class JsonTableFunction extends AbstractConnectorTableFunction {
             if (lineRecord.isBlank(charset)) {
                 return RecordReadResult.skip(lineBytes);
             }
-            Object[] values = JsonFormatSupport.parseRecord(
-                    lineRecord.valueBytes(),
-                    charset,
-                    split.object().path(),
-                    columnIndexes,
-                    handle.schema());
-            return RecordReadResult.produce(values, lineBytes);
+            String raw = handle.scan().capture() ? lineRecord.value(charset) : null;
+            try {
+                Object[] values = JsonFormatSupport.parseRecord(lineRecord.valueBytes(), charset,
+                        split.object().path(), columnIndexes, handle.schema());
+                return new RecordReadResult.Produce<>(values, lineBytes, raw);
+            }
+            catch (TrinoException e) {
+                return new RecordReadResult.Reject<>(e, lineBytes, raw);
+            }
         }
 
         @Override

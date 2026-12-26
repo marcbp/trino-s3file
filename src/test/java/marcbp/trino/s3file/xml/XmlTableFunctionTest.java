@@ -68,7 +68,7 @@ class XmlTableFunctionTest {
         var handle = new XmlTableFunction.Handle(new FileSelection(List.of(object), ""),
                 new ScanSettings(1, new PageSettings(2, 1024), encoding),
                 new XmlFormatSupport.Schema(List.of(new Column("name", ColumnSource.ELEMENT, "name"))),
-                new XmlTableFunction.XmlOptions("item", false, ""));
+                new XmlTableFunction.XmlOptions("item", false));
         var source = function.createPageSource(mock(ConnectorSession.class), handle, FileSplit.forWholeFile(object), List.of());
         assertEquals(0, source.getCompletedBytes());
         long initialMemory = source.getMemoryUsage();
@@ -104,7 +104,7 @@ class XmlTableFunctionTest {
         var object = new S3ObjectRef(PATH, bytes.length, null, null, Compression.NONE);
         var handle = new XmlTableFunction.Handle(new FileSelection(List.of(object), ""),
                 new ScanSettings(1, new PageSettings(2, 1024), "UTF-8"), new XmlFormatSupport.Schema(List.of()),
-                new XmlTableFunction.XmlOptions("item", false, ""));
+                new XmlTableFunction.XmlOptions("item", false));
         var source = function.createPageSource(mock(ConnectorSession.class), handle, FileSplit.forWholeFile(object), List.of());
         assertNull(source.getNextSourcePage());
         assertTrue(source.isFinished());
@@ -162,7 +162,6 @@ class XmlTableFunctionTest {
         assertEquals(Optional.of("etag-xml"), handle.selection().objects().getFirst().eTagRef());
         assertEquals(Optional.empty(), handle.selection().objects().getFirst().versionIdRef());
         assertFalse(handle.options().emptyAsNull());
-        assertEquals("", handle.options().invalidRowColumn());
 
         List<FileSplit> splits = handle.createSplits();
         assertEquals(1, splits.size());
@@ -214,7 +213,6 @@ class XmlTableFunctionTest {
         assertEquals(Optional.empty(), handle.selection().objects().getFirst().eTagRef());
         assertEquals(Optional.of("version-text"), handle.selection().objects().getFirst().versionIdRef());
         assertFalse(handle.options().emptyAsNull());
-        assertEquals("", handle.options().invalidRowColumn());
 
         verify(sessionClient).getObjectMetadata(eq(PATH));
         verify(sessionClient).openStream(eq(PATH), eq(0L), any(), eq(Optional.of("version-text")), eq(Optional.empty()));
@@ -281,7 +279,6 @@ class XmlTableFunctionTest {
         XmlTableFunction.Handle handle = (XmlTableFunction.Handle) analysis.getHandle();
         assertTrue(handle.options().emptyAsNull());
         assertEquals(List.of("@code", "name"), handle.columnNames());
-        assertEquals("", handle.options().invalidRowColumn());
 
         verify(sessionClient).getObjectMetadata(eq(PATH));
         verify(sessionClient).openStream(eq(PATH), eq(0L), any(), eq(Optional.empty()), eq(Optional.empty()));
@@ -289,7 +286,7 @@ class XmlTableFunctionTest {
     }
 
     @Test
-    void analyzeAddsInvalidRowColumnWhenRequested() {
+    void analyzeAddsErrorsInCaptureMode() {
         when(sessionClient.openStream(eq(PATH), eq(0L), any(), any(), any())).thenAnswer(invocation ->
                 new ByteArrayInputStream(("""
                         <items>
@@ -301,7 +298,7 @@ class XmlTableFunctionTest {
         Map<String, Argument> arguments = Map.of(
                 "PATH", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice(PATH)),
                 "ROW_ELEMENT", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice("item")),
-                "INVALID_ROW_COLUMN", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice("raw_row"))
+                "ON_ERROR", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice("capture"))
         );
 
         TableFunctionAnalysis analysis = function.analyze(
@@ -312,7 +309,7 @@ class XmlTableFunctionTest {
 
         Descriptor descriptor = analysis.getReturnedType().orElseThrow();
         Descriptor expected = Descriptor.descriptor(
-                List.of("@code", "name", "raw_row"),
+                List.of("@code", "name", "_errors"),
                 List.of(
                         VarcharType.createUnboundedVarcharType(),
                         VarcharType.createUnboundedVarcharType(),
@@ -320,22 +317,19 @@ class XmlTableFunctionTest {
         assertEquals(expected, descriptor);
 
         XmlTableFunction.Handle handle = (XmlTableFunction.Handle) analysis.getHandle();
-        assertEquals("raw_row", handle.options().invalidRowColumn());
-        assertEquals(List.of("@code", "name", "raw_row"), handle.columnNames());
+        assertEquals(List.of("@code", "name", "_errors"), handle.columnNames());
     }
 
     @Test
-    void unknownFieldsAreCapturedWhenInvalidRowColumnIsEnabled() throws Exception {
-        var schema = XmlFormatSupport.appendRawColumn(new XmlFormatSupport.Schema(List.of(
-                new Column("name", ColumnSource.ELEMENT, "name"))), "errors");
+    void unknownFieldsRejectTheRow() throws Exception {
+        var schema = new XmlFormatSupport.Schema(List.of(
+                new Column("name", ColumnSource.ELEMENT, "name")));
         for (String xml : List.of("<item extra=\"new\"><name>one</name></item>",
                 "<item><name>one</name><extra>new</extra></item>")) {
             var reader = XmlFormatSupport.newXmlReader(new BufferedReader(new StringReader(xml)));
             try {
-                var row = XmlFormatSupport.readNextRecord(reader, schema, "item", false);
-                String[] values = producedValues(row);
-                assertNull(values[0]);
-                assertTrue(values[1].contains("extra"));
+                var row = XmlFormatSupport.readNextRecord(reader, schema, "item", false, true);
+                assertTrue(assertInstanceOf(RecordReadResult.Reject.class, row).raw().contains("extra"));
             }
             finally {
                 reader.close();
@@ -362,26 +356,26 @@ class XmlTableFunctionTest {
                 XmlFormatSupport.newXmlReader(new BufferedReader(new StringReader(xml))),
                 schema,
                 "item",
-                false);
+                false, true);
         assertArrayEquals(new String[] {"", "", null}, producedValues(withoutNull));
 
         var withNull = XmlFormatSupport.readNextRecord(
                 XmlFormatSupport.newXmlReader(new BufferedReader(new StringReader(xml))),
                 schema,
                 "item",
-                true);
+                true, false);
         assertArrayEquals(new String[] {null, null, null}, producedValues(withNull));
 
         var finished = XmlFormatSupport.readNextRecord(
                 XmlFormatSupport.newXmlReader(new BufferedReader(new StringReader("<items></items>"))),
                 schema,
                 "item",
-                true);
+                true, false);
         assertInstanceOf(RecordReadResult.End.class, finished);
     }
 
     @Test
-    void readNextRecordCapturesInvalidRowWhenRawColumnProvided() throws Exception {
+    void nestedElementsRejectTheRow() throws Exception {
         String xml = """
                 <items>
                   <item code="1">
@@ -390,27 +384,23 @@ class XmlTableFunctionTest {
                 </items>
                 """;
 
-        XmlFormatSupport.Schema baseSchema = new XmlFormatSupport.Schema(List.of(
+        XmlFormatSupport.Schema schema = new XmlFormatSupport.Schema(List.of(
                 new Column("@code", ColumnSource.ATTRIBUTE, "code"),
                 new Column("name", ColumnSource.ELEMENT, "name")));
-        XmlFormatSupport.Schema schema = XmlFormatSupport.appendRawColumn(baseSchema, "raw_row");
 
         var extraction = XmlFormatSupport.readNextRecord(
                 XmlFormatSupport.newXmlReader(new BufferedReader(new StringReader(xml))),
                 schema,
                 "item",
-                false);
+                false, true);
 
-        String[] values = producedValues(extraction);
-        assertNull(values[0]);
-        assertNull(values[1]);
-        String raw = values[2];
+        String raw = assertInstanceOf(RecordReadResult.Reject.class, extraction).raw();
         assertTrue(raw.contains("<item"));
         assertTrue(raw.contains("<first>Nested</first>"));
     }
 
     private static String[] producedValues(RecordReadResult<String[]> result) {
-        if (result instanceof RecordReadResult.Produce(var values, _)) {
+        if (result instanceof RecordReadResult.Produce(var values, _, _)) {
             return values;
         }
         throw new AssertionError("Expected an XML row, got " + result);

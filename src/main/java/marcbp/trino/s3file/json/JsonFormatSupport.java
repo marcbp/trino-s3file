@@ -42,6 +42,10 @@ public final class JsonFormatSupport {
     }
 
     public static ColumnsMetadata inferColumns(BufferedReader reader, String path, int sampleRows) throws IOException {
+        return inferColumns(reader, path, sampleRows, true);
+    }
+
+    static ColumnsMetadata inferColumns(BufferedReader reader, String path, int sampleRows, boolean failFast) throws IOException {
         if (sampleRows <= 0) {
             throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "SCHEMA_SAMPLE_ROWS must be a positive integer");
         }
@@ -54,7 +58,16 @@ public final class JsonFormatSupport {
             if (line.isEmpty()) {
                 continue;
             }
-            ObjectNode objectNode = parseObject(line, path);
+            ObjectNode objectNode;
+            try {
+                objectNode = parseObject(line, path);
+            }
+            catch (TrinoException e) {
+                if (failFast) {
+                    throw e;
+                }
+                continue;
+            }
             objectNode.fieldNames().forEachRemaining(field -> {
                 ColumnType observedType = inferColumnType(objectNode.get(field));
                 columns.merge(field, observedType, JsonFormatSupport::mergeColumnTypes);

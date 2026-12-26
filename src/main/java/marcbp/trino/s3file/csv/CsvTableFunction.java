@@ -36,7 +36,6 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.Charset;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -44,6 +43,7 @@ import java.util.Optional;
 
 import static java.util.Objects.requireNonNull;
 import static marcbp.trino.s3file.util.TableFunctionArguments.columnsArgumentSpecification;
+import static marcbp.trino.s3file.util.TableFunctionArguments.onErrorArgumentSpecification;
 import static marcbp.trino.s3file.util.TableFunctionArguments.encodingArgumentSpecification;
 import static marcbp.trino.s3file.util.TableFunctionArguments.fileArguments;
 import static marcbp.trino.s3file.util.TableFunctionArguments.optionalBoolean;
@@ -95,7 +95,8 @@ public final class CsvTableFunction extends AbstractConnectorTableFunction {
                                 .build(),
                         encodingArgumentSpecification(),
                         splitSizeMbArgumentSpecification(),
-                        columnsArgumentSpecification()
+                        columnsArgumentSpecification(),
+                        onErrorArgumentSpecification()
                 ),
                 ReturnTypeSpecification.GenericTable.GENERIC_TABLE);
         this.s3ClientBuilder = requireNonNull(s3ClientBuilder, "s3ClientBuilder is null");
@@ -109,6 +110,7 @@ public final class CsvTableFunction extends AbstractConnectorTableFunction {
                                          Map<String, Argument> arguments,
                                          ConnectorAccessControl accessControl) {
         String s3Path = requirePath(arguments);
+        var mode = ScanSettings.errorMode(arguments);
         var declared = DeclaredColumns.from(arguments);
         Charset charset = resolveEncoding(arguments);
         int splitSizeBytes = resolveSplitSizeBytes(arguments, defaultSplitSizeBytes);
@@ -137,7 +139,7 @@ public final class CsvTableFunction extends AbstractConnectorTableFunction {
 
         Handle handle = new Handle(
                 selection,
-                new ScanSettings(splitSizeBytes, pageSettings, charset.name()),
+                new ScanSettings(splitSizeBytes, pageSettings, charset.name(), mode),
                 new CsvSchema(columnNames, declared.types()),
                 new CsvOptions(delimiter, headerPresent, multiline));
         return TableFunctionAnalysis.builder()
@@ -253,43 +255,23 @@ public final class CsvTableFunction extends AbstractConnectorTableFunction {
         @Override
         protected void afterSourceOpened() throws IOException {
             if (handle.options().headerPresent() && split.first()) {
-                CsvRecord header = readCsvRecord();
-                if (header != null) {
-                    if (handle.schema().declaredTypes().isEmpty()
-                            && !Arrays.stream(header.values()).map(String::trim).toList().equals(handle.schema().columns())) {
-                        throw new TrinoException(StandardErrorCode.INVALID_FUNCTION_ARGUMENT, "CSV header does not match inferred schema in " + split.object().path());
-                    }
-                    checkWidth(header);
-                    addBytesWithinPrimary(header.bytesConsumed());
+                switch (readCsvRecord(true)) {
+                    case RecordReadResult.Reject<String[]> rejected -> throw rejected.failure();
+                    case RecordReadResult.Produce<String[]> header -> addBytesWithinPrimary(header.bytesConsumed());
+                    default -> {}
                 }
             }
         }
 
         @Override
         protected RecordReadResult<String[]> readNextRecord() throws IOException {
-            CsvRecord record = readCsvRecord();
-            if (record == null) {
-                return RecordReadResult.finished();
-            }
-
-            if (record.blank()) {
-                return RecordReadResult.skip(record.bytesConsumed());
-            }
-
-            checkWidth(record);
-            return RecordReadResult.produce(record.values(), record.bytesConsumed());
+            return readCsvRecord(false);
         }
 
-        private void checkWidth(CsvRecord record) {
-            if (record.values().length != handle.schema().columns().size()) {
-                throw new TrinoException(StandardErrorCode.INVALID_FUNCTION_ARGUMENT, "CSV column count does not match schema in " + split.object().path()
-                        + ": expected " + handle.schema().columns().size() + ", got " + record.values().length);
-            }
-        }
-
-        private CsvRecord readCsvRecord() throws IOException {
+        private RecordReadResult<String[]> readCsvRecord(boolean header) throws IOException {
             long bytesConsumed = 0;
             boolean blank = true;
+            StringBuilder raw = handle.scan().capture() ? new StringBuilder() : null;
             List<String> values = new ArrayList<>();
             while (true) {
                 Optional<ByteDelimitedRecordReader.Record> lineRecord = readLine();
@@ -297,31 +279,59 @@ public final class CsvTableFunction extends AbstractConnectorTableFunction {
                     if (parser.isPending()) {
                         throw new IllegalArgumentException("Unterminated CSV record at end of input");
                     }
-                    return null;
+                    return RecordReadResult.finished();
                 }
 
                 ByteDelimitedRecordReader.Record line = lineRecord.orElseThrow();
-                bytesConsumed += line.bytesConsumed();
                 String value = line.value(charset);
+                if (raw != null) {
+                    if (bytesConsumed > 0) {
+                        raw.append('\n');
+                    }
+                    raw.append(value);
+                }
+                bytesConsumed += line.bytesConsumed();
                 blank &= value.isBlank();
-                String[] parsedValues = handle.options().multiline()
-                        ? parser.parseLineMulti(value)
-                        : parser.parseLine(value);
+                String[] parsedValues;
+                try {
+                    parsedValues = handle.options().multiline() ? parser.parseLineMulti(value) : parser.parseLine(value);
+                }
+                catch (IOException e) {
+                    if (handle.options().multiline()) {
+                        throw e;
+                    }
+                    return new RecordReadResult.Reject<>(new TrinoException(StandardErrorCode.INVALID_FUNCTION_ARGUMENT,
+                            "Invalid CSV record in " + split.object().path(), e), bytesConsumed, value);
+                }
                 if (parsedValues != null) {
                     Collections.addAll(values, parsedValues);
                 }
                 if (!parser.isPending()) {
-                    return new CsvRecord(values.toArray(String[]::new), bytesConsumed, blank);
+                    break;
                 }
             }
+            if (!header && blank) {
+                return RecordReadResult.skip(bytesConsumed);
+            }
+            var columns = handle.schema().columns();
+            if (header && handle.schema().declaredTypes().isEmpty()
+                    && !values.stream().map(String::trim).toList().equals(columns)) {
+                throw new TrinoException(StandardErrorCode.INVALID_FUNCTION_ARGUMENT,
+                        "CSV header does not match inferred schema in " + split.object().path());
+            }
+            String text = raw == null ? null : raw.toString();
+            if (values.size() != columns.size()) {
+                return new RecordReadResult.Reject<>(new TrinoException(StandardErrorCode.INVALID_FUNCTION_ARGUMENT,
+                        "CSV column count does not match schema in " + split.object().path()
+                                + ": expected " + columns.size() + ", got " + values.size()), bytesConsumed, text);
+            }
+            return new RecordReadResult.Produce<>(values.toArray(String[]::new), bytesConsumed, text);
         }
 
         @Override
         protected void appendRecord(PageBuilder pageBuilder, String[] rawValues) {
             appendTextColumns(pageBuilder, rawValues);
         }
-
-        private record CsvRecord(String[] values, long bytesConsumed, boolean blank) {}
     }
 
 }

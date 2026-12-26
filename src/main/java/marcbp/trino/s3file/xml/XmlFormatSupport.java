@@ -4,7 +4,6 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.trino.spi.TrinoException;
 import io.trino.spi.type.Type;
-import io.trino.spi.type.VarcharType;
 import marcbp.trino.s3file.file.AbstractTextFilePageSource.RecordReadResult;
 import marcbp.trino.s3file.file.DeclaredColumns;
 
@@ -51,22 +50,6 @@ public final class XmlFormatSupport {
         catch (XMLStreamException e) {
             throw new IOException("Failed to parse XML for " + sourceDescription, e);
         }
-    }
-
-    public static Schema appendRawColumn(Schema schema, String columnName) {
-        if (columnName == null || columnName.isBlank()) {
-            throw new IllegalArgumentException("columnName must not be blank");
-        }
-        List<Column> columns = new ArrayList<>(schema.columns());
-        if (columns.stream().anyMatch(column -> column.name().equalsIgnoreCase(columnName))) {
-            throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "INVALID_ROW_COLUMN conflicts with column " + columnName);
-        }
-        columns.add(new Column(columnName, ColumnSource.RAW, ""));
-        var types = new ArrayList<>(schema.declaredTypes());
-        if (!types.isEmpty()) {
-            types.add(VarcharType.VARCHAR);
-        }
-        return new Schema(columns, types);
     }
 
     public static XMLStreamReader newXmlReader(BufferedReader reader) throws XMLStreamException, IOException {
@@ -169,7 +152,7 @@ public final class XmlFormatSupport {
         }
     }
 
-    public static RecordReadResult<String[]> readNextRecord(XMLStreamReader reader, Schema schema, String rowElement, boolean emptyAsNull) throws XMLStreamException {
+    public static RecordReadResult<String[]> readNextRecord(XMLStreamReader reader, Schema schema, String rowElement, boolean emptyAsNull, boolean capture) throws XMLStreamException {
         while (reader.hasNext()) {
             int event = reader.next();
             if (event != XMLStreamConstants.START_ELEMENT) {
@@ -178,12 +161,12 @@ public final class XmlFormatSupport {
             if (!rowElement.equals(reader.getLocalName())) {
                 continue;
             }
-            return extractRow(reader, schema, rowElement, emptyAsNull);
+            return extractRow(reader, schema, rowElement, emptyAsNull, capture);
         }
         return RecordReadResult.finished();
     }
 
-    private static RecordReadResult<String[]> extractRow(XMLStreamReader reader, Schema schema, String rowElement, boolean emptyAsNull) throws XMLStreamException {
+    private static RecordReadResult<String[]> extractRow(XMLStreamReader reader, Schema schema, String rowElement, boolean emptyAsNull, boolean capture) throws XMLStreamException {
         int columnCount = schema.columns().size();
         String[] values = new String[columnCount];
         boolean[] seen = new boolean[columnCount];
@@ -192,7 +175,6 @@ public final class XmlFormatSupport {
         Map<String, Integer> attributeIndex = explicit ? new TreeMap<>(String.CASE_INSENSITIVE_ORDER) : new LinkedHashMap<>();
         Map<String, Integer> elementIndex = explicit ? new TreeMap<>(String.CASE_INSENSITIVE_ORDER) : new LinkedHashMap<>();
         int textColumnIndex = -1;
-        int rawColumnIndex = -1;
 
         for (int columnIndex = 0; columnIndex < schema.columns().size(); columnIndex++) {
             Column column = schema.columns().get(columnIndex);
@@ -200,11 +182,10 @@ public final class XmlFormatSupport {
                 case ATTRIBUTE -> attributeIndex.put(column.sourceName(), columnIndex);
                 case ELEMENT -> elementIndex.putIfAbsent(column.sourceName(), columnIndex);
                 case TEXT -> textColumnIndex = columnIndex;
-                case RAW -> rawColumnIndex = columnIndex;
             }
         }
 
-        StringBuilder rawBuilder = rawColumnIndex >= 0 ? new StringBuilder() : null;
+        StringBuilder rawBuilder = capture ? new StringBuilder() : null;
         appendStartElementForRaw(reader, rawBuilder);
 
         boolean invalid = false;
@@ -277,20 +258,12 @@ public final class XmlFormatSupport {
                             values[textColumnIndex] = normalizeValue(textValue, emptyAsNull);
                             seen[textColumnIndex] = true;
                         }
-                        if (invalid && rawColumnIndex < 0) {
-                            throw new XMLStreamException("Unable to project XML row because it contains unsupported structure");
-                        }
+                        String raw = capture ? rawBuilder.toString() : null;
                         if (invalid) {
-                            for (int i = 0; i < values.length; i++) {
-                                if (i != rawColumnIndex) {
-                                    values[i] = null;
-                                }
-                            }
+                            return new RecordReadResult.Reject<>(new TrinoException(INVALID_FUNCTION_ARGUMENT,
+                                    "Unable to project XML row because it contains unsupported structure"), 0, raw);
                         }
-                        if (rawColumnIndex >= 0) {
-                            values[rawColumnIndex] = invalid ? rawBuilder.toString() : null;
-                        }
-                        return RecordReadResult.produce(values, 0);
+                        return new RecordReadResult.Produce<>(values, 0, raw);
                     }
 
                     ElementFrame frame = frames.pop();
@@ -448,7 +421,6 @@ public final class XmlFormatSupport {
     public enum ColumnSource {
         ATTRIBUTE,
         ELEMENT,
-        TEXT,
-        RAW
+        TEXT
     }
 }

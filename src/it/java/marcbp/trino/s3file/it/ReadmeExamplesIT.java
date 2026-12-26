@@ -37,6 +37,35 @@ class ReadmeExamplesIT {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"csv", "json", "xml"})
+    void handlesInvalidValuesAcrossFormats(String format) throws Exception {
+        String path = "s3://mybucket/reject/rows." + (format.equals("json") ? "jsonl" : format);
+        String load = " FROM TABLE(s3file." + format + ".load(path => '" + path + "', path_column => 'source', "
+                + "columns => DESCRIPTOR(id BIGINT, amount DECIMAL(12,2)), on_error => '%s'))";
+        assertThrows(AssertionError.class, () -> environment.query("SELECT *" + load.formatted("fail")));
+        assertEquals(List.of(List.of("2", "4")), environment.query("SELECT count(*), sum(id)" + load.formatted("skip")));
+        var capture = load.formatted("capture");
+        assertEquals(List.of(List.of("1", "12.50", path, "ok"), List.of("3", "19.90", path, "ok"),
+                Arrays.asList(null, null, path, "INVALID_VALUE")), environment.query("""
+                SELECT id, CAST(amount AS VARCHAR), source, coalesce(json_extract_scalar(_errors, '$.code'), 'ok')
+                """ + capture + " ORDER BY id NULLS LAST"));
+        assertEquals(List.of(List.of("amount", "true")), environment.query("""
+                SELECT lower(json_extract_scalar(_errors, '$.column')), json_extract_scalar(_errors, '$.raw') LIKE '%abc%'
+                """ + capture + " WHERE _errors IS NOT NULL"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"csv:reject/width.csv", "json:malformed.jsonl", "xml:reject/structure.xml"})
+    void captureIncludesParserErrorsDuringInferredReads(String input) throws Exception {
+        String[] parts = input.split(":");
+        var rows = environment.query("""
+                SELECT count(*), count(id), count(json_extract_scalar(_errors, '$.raw'))
+                FROM TABLE(s3file.%s.load(path => 's3://mybucket/%s', on_error => 'capture'))
+                """.formatted(parts[0], parts[1]));
+        assertEquals(List.of(parts[0].equals("json") ? List.of("2", "1", "1") : List.of("3", "2", "1")), rows);
+    }
+
     @Test
     void explicitCsvColumnsUsePositionsAndSkipTheHeader() throws Exception {
         assertEquals(List.of(List.of("25", "André", "bigint")), environment.query("""
@@ -165,7 +194,6 @@ class ReadmeExamplesIT {
                         path => 's3://mybucket/data.xml',
                         row_element => 'employee',
                         empty_as_null => 'true',
-                        invalid_row_column => '',
                         encoding => 'UTF-8'
                     )
                 )
@@ -424,7 +452,7 @@ class ReadmeExamplesIT {
                 """));
         assertEquals(List.of(List.of("1", "one"), Arrays.asList("2", null)), environment.query("""
                 SELECT "@id", name FROM TABLE(s3file.xml.load(
-                    path => 's3://mybucket/xml-multi/*.xml', invalid_row_column => ''
+                    path => 's3://mybucket/xml-multi/*.xml'
                 )) ORDER BY "@id"
                 """));
     }
@@ -435,7 +463,7 @@ class ReadmeExamplesIT {
         String[] parts = scenario.split(":");
         AssertionError error = assertThrows(AssertionError.class, () -> environment.query(
                 "SELECT count(*) FROM TABLE(s3file." + parts[0] + ".load(path => 's3://mybucket/"
-                        + parts[1] + "/*." + parts[2] + "'" + (parts[0].equals("xml") ? ", invalid_row_column => ''" : "") + "))"));
+                        + parts[1] + "/*." + parts[2] + "'" + "))"));
         assertTrue(error.getMessage().contains("schema") || error.getMessage().contains("JSON")
                 || error.getMessage().contains("XML"), error.getMessage());
     }

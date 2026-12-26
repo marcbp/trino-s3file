@@ -55,7 +55,7 @@ class CompressedPageSourceTest {
                         new JsonTableFunction.JsonSchema(List.of("value"), List.of(JsonFormatSupport.ColumnType.VARCHAR)));
                 case "xml" -> new XmlTableFunction.Handle(selection, scan, new XmlFormatSupport.Schema(List.of(
                         new XmlFormatSupport.Column("value", XmlFormatSupport.ColumnSource.ELEMENT, "value"))),
-                        new XmlTableFunction.XmlOptions("row", false, ""));
+                        new XmlTableFunction.XmlOptions("row", false));
                 default -> throw new AssertionError(format);
             };
             var splits = handle.createSplits();
