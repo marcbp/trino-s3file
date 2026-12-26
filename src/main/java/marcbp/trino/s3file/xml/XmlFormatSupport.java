@@ -2,7 +2,11 @@ package marcbp.trino.s3file.xml;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import io.trino.spi.TrinoException;
+import io.trino.spi.type.Type;
+import io.trino.spi.type.VarcharType;
 import marcbp.trino.s3file.file.AbstractTextFilePageSource.RecordReadResult;
+import marcbp.trino.s3file.file.DeclaredColumns;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -15,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
@@ -53,8 +58,15 @@ public final class XmlFormatSupport {
             throw new IllegalArgumentException("columnName must not be blank");
         }
         List<Column> columns = new ArrayList<>(schema.columns());
+        if (columns.stream().anyMatch(column -> column.name().equalsIgnoreCase(columnName))) {
+            throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "INVALID_ROW_COLUMN conflicts with column " + columnName);
+        }
         columns.add(new Column(columnName, ColumnSource.RAW, ""));
-        return new Schema(columns);
+        var types = new ArrayList<>(schema.declaredTypes());
+        if (!types.isEmpty()) {
+            types.add(VarcharType.VARCHAR);
+        }
+        return new Schema(columns, types);
     }
 
     public static XMLStreamReader newXmlReader(BufferedReader reader) throws XMLStreamException, IOException {
@@ -176,8 +188,9 @@ public final class XmlFormatSupport {
         String[] values = new String[columnCount];
         boolean[] seen = new boolean[columnCount];
 
-        Map<String, Integer> attributeIndex = new LinkedHashMap<>();
-        Map<String, Integer> elementIndex = new LinkedHashMap<>();
+        boolean explicit = !schema.declaredTypes().isEmpty();
+        Map<String, Integer> attributeIndex = explicit ? new TreeMap<>(String.CASE_INSENSITIVE_ORDER) : new LinkedHashMap<>();
+        Map<String, Integer> elementIndex = explicit ? new TreeMap<>(String.CASE_INSENSITIVE_ORDER) : new LinkedHashMap<>();
         int textColumnIndex = -1;
         int rawColumnIndex = -1;
 
@@ -194,22 +207,19 @@ public final class XmlFormatSupport {
         StringBuilder rawBuilder = rawColumnIndex >= 0 ? new StringBuilder() : null;
         appendStartElementForRaw(reader, rawBuilder);
 
-        Map<String, String> attributes = new LinkedHashMap<>();
+        boolean invalid = false;
         for (int i = 0; i < reader.getAttributeCount(); i++) {
-            attributes.put(reader.getAttributeLocalName(i), reader.getAttributeValue(i));
-        }
-
-        for (Map.Entry<String, Integer> entry : attributeIndex.entrySet()) {
-            String attributeValue = attributes.get(entry.getKey());
-            int index = entry.getValue();
-            values[index] = normalizeValue(attributeValue, emptyAsNull);
-            seen[index] = true;
+            Integer index = attributeIndex.get(reader.getAttributeLocalName(i));
+            if (index == null) {
+                invalid |= !explicit;
+            }
+            else {
+                values[index] = normalizeValue(reader.getAttributeValue(i), emptyAsNull);
+            }
         }
 
         StringBuilder textBuilder = textColumnIndex >= 0 ? new StringBuilder() : null;
         Deque<ElementFrame> frames = new ArrayDeque<>();
-        boolean invalid = attributes.keySet().stream().anyMatch(name -> !attributeIndex.containsKey(name));
-
         while (reader.hasNext()) {
             int event = reader.next();
             switch (event) {
@@ -219,7 +229,7 @@ public final class XmlFormatSupport {
                     ElementFrame frame;
                     if (frames.isEmpty()) {
                         int columnIndex = elementIndex.getOrDefault(localName, -1);
-                        invalid |= columnIndex < 0;
+                        invalid |= !explicit && columnIndex < 0;
                         frame = new ElementFrame(columnIndex);
                         frames.push(frame);
                         if (columnIndex >= 0 && seen[columnIndex]) {
@@ -231,7 +241,7 @@ public final class XmlFormatSupport {
                         parent.markNested();
                         frame = new ElementFrame(-1);
                         frames.push(frame);
-                        invalid = true;
+                        invalid |= !explicit || parent.columnIndex >= 0;
                     }
                 }
                 case XMLStreamConstants.CHARACTERS, XMLStreamConstants.CDATA -> {
@@ -244,7 +254,7 @@ public final class XmlFormatSupport {
                         if (textBuilder != null) {
                             textBuilder.append(text);
                         }
-                        else {
+                        else if (!explicit) {
                             invalid = true;
                         }
                     }
@@ -384,10 +394,35 @@ public final class XmlFormatSupport {
         }
     }
 
-    public record Schema(List<Column> columns) {
+    public record Schema(@JsonProperty("columns") List<Column> columns,
+            @JsonProperty("declaredTypes") List<Type> declaredTypes) {
+        public Schema(List<Column> columns) {
+            this(columns, List.of());
+        }
+
         @JsonCreator
-        public Schema(@JsonProperty("columns") List<Column> columns) {
-            this.columns = List.copyOf(requireNonNull(columns, "columns is null"));
+        public Schema {
+            columns = List.copyOf(columns);
+            declaredTypes = List.copyOf(declaredTypes);
+        }
+
+        static Schema declared(DeclaredColumns declared, boolean includeText) {
+            var columns = new ArrayList<Column>();
+            for (String name : declared.names()) {
+                if (name.startsWith("@")) {
+                    if (name.length() == 1) {
+                        throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "Missing XML attribute name");
+                    }
+                    columns.add(new Column(name, ColumnSource.ATTRIBUTE, name.substring(1)));
+                }
+                else if (includeText && name.equalsIgnoreCase("text")) {
+                    columns.add(new Column(name, ColumnSource.TEXT, ""));
+                }
+                else {
+                    columns.add(new Column(name, ColumnSource.ELEMENT, name));
+                }
+            }
+            return new Schema(columns, declared.types());
         }
 
         public List<String> columnNames() {

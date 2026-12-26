@@ -8,7 +8,6 @@ import io.airlift.slice.Slices;
 import io.trino.spi.PageBuilder;
 import io.trino.spi.StandardErrorCode;
 import io.trino.spi.TrinoException;
-import io.trino.spi.block.BlockBuilder;
 import io.trino.spi.connector.ConnectorAccessControl;
 import io.trino.spi.connector.ConnectorPageSource;
 import io.trino.spi.connector.ConnectorSession;
@@ -25,6 +24,7 @@ import marcbp.trino.s3file.S3FileColumnHandle;
 import marcbp.trino.s3file.file.AbstractDelimitedFilePageSource;
 import marcbp.trino.s3file.file.BaseTextFileHandle;
 import marcbp.trino.s3file.file.ByteDelimitedRecordReader;
+import marcbp.trino.s3file.file.DeclaredColumns;
 import marcbp.trino.s3file.file.FileSelection;
 import marcbp.trino.s3file.file.FileSplit;
 import marcbp.trino.s3file.file.PageSettings;
@@ -43,6 +43,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import static java.util.Objects.requireNonNull;
+import static marcbp.trino.s3file.util.TableFunctionArguments.columnsArgumentSpecification;
 import static marcbp.trino.s3file.util.TableFunctionArguments.encodingArgumentSpecification;
 import static marcbp.trino.s3file.util.TableFunctionArguments.fileArguments;
 import static marcbp.trino.s3file.util.TableFunctionArguments.optionalBoolean;
@@ -93,7 +94,8 @@ public final class CsvTableFunction extends AbstractConnectorTableFunction {
                                 .defaultValue(Slices.utf8Slice("false"))
                                 .build(),
                         encodingArgumentSpecification(),
-                        splitSizeMbArgumentSpecification()
+                        splitSizeMbArgumentSpecification(),
+                        columnsArgumentSpecification()
                 ),
                 ReturnTypeSpecification.GenericTable.GENERIC_TABLE);
         this.s3ClientBuilder = requireNonNull(s3ClientBuilder, "s3ClientBuilder is null");
@@ -107,6 +109,7 @@ public final class CsvTableFunction extends AbstractConnectorTableFunction {
                                          Map<String, Argument> arguments,
                                          ConnectorAccessControl accessControl) {
         String s3Path = requirePath(arguments);
+        var declared = DeclaredColumns.from(arguments);
         Charset charset = resolveEncoding(arguments);
         int splitSizeBytes = resolveSplitSizeBytes(arguments, defaultSplitSizeBytes);
 
@@ -121,8 +124,10 @@ public final class CsvTableFunction extends AbstractConnectorTableFunction {
         FileSelection selection;
         try (S3ClientBuilder.SessionClient s3 = s3ClientBuilder.forSession(session)) {
             selection = FileSelection.resolve(s3, s3Path, arguments);
-            columnNames = selection.infer(s3, charset, (reader, object) ->
-                    CsvFormatSupport.inferColumnNames(reader, object.path(), delimiter, headerPresent, multiline));
+            columnNames = declared.names().isEmpty()
+                    ? selection.infer(s3, charset, (reader, object) ->
+                            CsvFormatSupport.inferColumnNames(reader, object.path(), delimiter, headerPresent, multiline))
+                    : declared.names();
         }
         catch (IOException e) {
             logger.error(e, "Failed to infer column names for %s", s3Path);
@@ -133,7 +138,7 @@ public final class CsvTableFunction extends AbstractConnectorTableFunction {
         Handle handle = new Handle(
                 selection,
                 new ScanSettings(splitSizeBytes, pageSettings, charset.name()),
-                new CsvSchema(columnNames),
+                new CsvSchema(columnNames, declared.types()),
                 new CsvOptions(delimiter, headerPresent, multiline));
         return TableFunctionAnalysis.builder()
                 .returnedType(Descriptor.descriptor(handle.columnNames(), handle.resolveColumnTypes()))
@@ -155,10 +160,16 @@ public final class CsvTableFunction extends AbstractConnectorTableFunction {
         return new PageSource(session, s3ClientBuilder, handle, split, columns);
     }
 
-    public record CsvSchema(@JsonProperty("columns") List<String> columns) {
+    public record CsvSchema(@JsonProperty("columns") List<String> columns,
+            @JsonProperty("declaredTypes") List<Type> declaredTypes) {
+        public CsvSchema(List<String> columns) {
+            this(columns, List.of());
+        }
+
         @JsonCreator
         public CsvSchema {
-            columns = List.copyOf(requireNonNull(columns, "columns is null"));
+            columns = List.copyOf(columns);
+            declaredTypes = List.copyOf(declaredTypes);
         }
     }
 
@@ -222,7 +233,7 @@ public final class CsvTableFunction extends AbstractConnectorTableFunction {
 
         @Override
         public List<Type> dataColumnTypes() {
-            return Collections.nCopies(schema.columns().size(), VarcharType.VARCHAR);
+            return schema.declaredTypes().isEmpty() ? Collections.nCopies(schema.columns().size(), VarcharType.VARCHAR) : schema.declaredTypes();
         }
     }
 
@@ -244,10 +255,11 @@ public final class CsvTableFunction extends AbstractConnectorTableFunction {
             if (handle.options().headerPresent() && split.first()) {
                 CsvRecord header = readCsvRecord();
                 if (header != null) {
-                    List<String> names = Arrays.stream(header.values()).map(String::trim).toList();
-                    if (!names.equals(handle.schema().columns())) {
+                    if (handle.schema().declaredTypes().isEmpty()
+                            && !Arrays.stream(header.values()).map(String::trim).toList().equals(handle.schema().columns())) {
                         throw new TrinoException(StandardErrorCode.INVALID_FUNCTION_ARGUMENT, "CSV header does not match inferred schema in " + split.object().path());
                     }
+                    checkWidth(header);
                     addBytesWithinPrimary(header.bytesConsumed());
                 }
             }
@@ -264,11 +276,15 @@ public final class CsvTableFunction extends AbstractConnectorTableFunction {
                 return RecordReadResult.skip(record.bytesConsumed());
             }
 
+            checkWidth(record);
+            return RecordReadResult.produce(record.values(), record.bytesConsumed());
+        }
+
+        private void checkWidth(CsvRecord record) {
             if (record.values().length != handle.schema().columns().size()) {
-                throw new TrinoException(StandardErrorCode.INVALID_FUNCTION_ARGUMENT, "CSV column count does not match inferred schema in " + split.object().path()
+                throw new TrinoException(StandardErrorCode.INVALID_FUNCTION_ARGUMENT, "CSV column count does not match schema in " + split.object().path()
                         + ": expected " + handle.schema().columns().size() + ", got " + record.values().length);
             }
-            return RecordReadResult.produce(record.values(), record.bytesConsumed());
         }
 
         private CsvRecord readCsvRecord() throws IOException {
@@ -302,19 +318,7 @@ public final class CsvTableFunction extends AbstractConnectorTableFunction {
 
         @Override
         protected void appendRecord(PageBuilder pageBuilder, String[] rawValues) {
-            for (int outputIndex = 0; outputIndex < projectedColumns.size(); outputIndex++) {
-                S3FileColumnHandle columnHandle = projectedColumns.get(outputIndex);
-                int sourceIndex = columnHandle.getOrdinalPosition();
-                BlockBuilder blockBuilder = pageBuilder.getBlockBuilder(outputIndex);
-                String value = sourceIndex < rawValues.length ? rawValues[sourceIndex] : null;
-                if (value == null) {
-                    blockBuilder.appendNull();
-                }
-                else {
-                    ((VarcharType) projectedTypes().get(outputIndex)).writeSlice(blockBuilder, Slices.utf8Slice(value));
-                }
-            }
-            pageBuilder.declarePosition();
+            appendTextColumns(pageBuilder, rawValues);
         }
 
         private record CsvRecord(String[] values, long bytesConsumed, boolean blank) {}

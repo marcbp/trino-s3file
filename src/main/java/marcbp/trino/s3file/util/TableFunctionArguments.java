@@ -5,6 +5,7 @@ import io.airlift.slice.Slices;
 import io.trino.spi.TrinoException;
 import io.trino.spi.function.table.Argument;
 import io.trino.spi.function.table.ArgumentSpecification;
+import io.trino.spi.function.table.DescriptorArgumentSpecification;
 import io.trino.spi.function.table.ScalarArgument;
 import io.trino.spi.function.table.ScalarArgumentSpecification;
 import io.trino.spi.type.BigintType;
@@ -31,7 +32,7 @@ public final class TableFunctionArguments {
 
     private TableFunctionArguments() {}
 
-    public static List<ArgumentSpecification> fileArguments(ScalarArgumentSpecification... formatArguments) {
+    public static List<ArgumentSpecification> fileArguments(ArgumentSpecification... formatArguments) {
         var arguments = new ArrayList<ArgumentSpecification>(List.of(
                 pathArgumentSpecification(),
                 ScalarArgumentSpecification.builder().name("PATH_COLUMN").type(VarcharType.VARCHAR).defaultValue(null).build(),
@@ -39,6 +40,10 @@ public final class TableFunctionArguments {
                 ScalarArgumentSpecification.builder().name("COMPRESSION").type(VarcharType.VARCHAR).defaultValue(Slices.utf8Slice("auto")).build()));
         arguments.addAll(List.of(formatArguments));
         return List.copyOf(arguments);
+    }
+
+    public static DescriptorArgumentSpecification columnsArgumentSpecification() {
+        return DescriptorArgumentSpecification.builder().name("COLUMNS").defaultValue(null).build();
     }
 
     public static boolean globEnabled(Map<String, Argument> arguments) {

@@ -5,7 +5,7 @@
 
 A Trino connector for ad-hoc exploration, validation, or lightweight ingestion of JSON/CSV/TXT/XML S3 object files:
 
-- **Schema inference on read**: metadata are inferred at runtime from each object.
+- **Schema on read** — infer columns or [declare their names and SQL types](#declare-an-explicit-schema).
 - **Parameterized table functions**: pass parsing tweaks per query without redeploying.
 - **Distributed processing**: workers stream byte ranges concurrently so oversized files stay readable.
 - **Compressed reads**: stream compressed files and distribute multi-file reads across workers.
@@ -64,8 +64,8 @@ The function handles S3 pagination internally and returns a row per object or pr
 SELECT *
 FROM TABLE(
     s3file.json.load(
-        path => 's3://mybucket/data*.jsonl',
-        additional_columns => 'nickname:varchar' -- include fields missing from the first object
+        path => 's3://mybucket/data.jsonl',
+        schema_sample_rows => 100
     )
 );
 ```
@@ -74,7 +74,7 @@ FROM TABLE(
 - `encoding` (optional, default `'UTF-8'`): override the charset used when decoding the object.
 - `split_size_mb` (optional, default connector value `32`): target split size in MiB for distributed reads.
 - `schema_sample_rows` (optional, default `100`): number of non-empty JSON rows used to infer the schema. Fields are merged across these rows, so columns that appear later in the sample are still detected.
-- `additional_columns` (optional): comma-separated list of `name:type` pairs for fields that might not appear in the sampled JSON rows, or to force a specific type. Types currently supported: `boolean`, `bigint`, `double`, `varchar`. Duplicate names override the inferred type.
+- Use [`columns => DESCRIPTOR(...)`](#declare-an-explicit-schema) to declare the complete schema when fields may be absent from the sample or require specific types.
 
 Fields are inferred from the first `schema_sample_rows` JSON objects: booleans map to `boolean`, integral numbers to `bigint`, floating numbers to `double`, nested objects/arrays stay as JSON text (`varchar`), and other values remain `varchar`. When a field appears with different numeric shapes in the sample, the type is widened to `double`; otherwise incompatible mixes fall back to `varchar`.
 
@@ -271,6 +271,26 @@ id=5 firstname=Georges lastname=Préjean nickname=Moïse age=67 status=inactive
 | 4 | Jean-René | CALOT | 47 | null | active |
 | 5 | Georges | PRÉJEAN | 67 | Moïse | inactive |
 
+## Declare an explicit schema
+
+Pass `columns => DESCRIPTOR(...)` to `csv.load`, `json.load` or `xml.load` to skip schema sampling.
+The connector still resolves S3 metadata. The same schema applies to every matching file, even when all files are empty.
+
+```sql
+SELECT id, firstname, age + 1 AS next_age
+FROM TABLE(s3file.json.load(
+    path => 's3://mybucket/data.jsonl',
+    columns => DESCRIPTOR(id BIGINT, firstname VARCHAR, age INTEGER)
+));
+```
+
+- CSV maps fields by position. Declare every field in file order. With `header => 'true'`, the reader checks the header width and skips it. The descriptor supplies the names.
+- JSON and XML match names case-insensitively. Missing fields become `NULL` and undeclared fields are ignored.
+- XML uses `"@id"` for an attribute, `id` for a child element and `text` for direct text when `include_text => 'true'`. The existing `invalid_row_column` option still applies.
+
+Each name must be unique and have a type. Supported types are `VARCHAR` (including bounded lengths), `BOOLEAN`, `TINYINT`, `SMALLINT`, `INTEGER`, `BIGINT`, `DOUBLE`, `DECIMAL(p,s)`, `DATE`, `TIMESTAMP(p)` (0–9) and `UUID`.
+Use ISO dates and timestamps without a time zone, such as `2026-03-01 12:34:56.123`. Invalid conversions fail the query.
+
 ## Read multiple files
 
 All `load` functions accept JDK glob patterns in `path`, using Unix paths (the bucket must be literal):
@@ -283,7 +303,7 @@ FROM TABLE(s3file.json.load(path => 's3://mybucket/events/{,**/}*.jsonl'));
 - `*` and `?` match within one path segment; `**` crosses `/`. Use `events/{,**/}*.jsonl` to include both direct children and subfolders; `events/**/*.jsonl` requires a subfolder. Classes (`[a-z]`), alternatives (`{csv,txt}`), and backslash escapes are supported; nested alternatives are not. Keys are matched verbatim, preserving consecutive `/`.
 - Set `glob => false` (default `true`) to read one exact S3 key, preserving special characters and backslashes without escaping.
 - `$path` contains the source S3 path. Rename it with `path_column => 'source_file'` or disable it with `path_column => ''`.
-- One schema is inferred from the first usable file in key order, skipping empty files, then applied to all files without merging. Missing JSON/XML fields become NULL; incompatible rows fail the query unless XML error capture is enabled.
+- Without an explicit schema, one schema is inferred from the first usable file in key order, skipping empty files, then applied to all files without merging. Missing JSON/XML fields become NULL; incompatible rows fail the query unless XML error capture is enabled.
 - Selection defaults to at most 10,000 files, configurable with the catalog property `s3.max-glob-files`; no matches fail the query. Each file retains its own splits, with one split per file for XML and multiline CSV.
 
 The listing is not transactional: concurrent additions or deletions can affect the selection, and changes to selected objects can fail the query.

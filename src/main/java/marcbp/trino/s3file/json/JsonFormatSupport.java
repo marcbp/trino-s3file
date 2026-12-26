@@ -6,12 +6,9 @@ import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import io.airlift.slice.Slice;
 import io.airlift.slice.Slices;
 import io.trino.spi.TrinoException;
 import io.trino.spi.block.BlockBuilder;
-import io.trino.spi.function.table.Argument;
-import io.trino.spi.function.table.ScalarArgument;
 import io.trino.spi.type.BigintType;
 import io.trino.spi.type.BooleanType;
 import io.trino.spi.type.DoubleType;
@@ -25,7 +22,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 import static io.trino.spi.StandardErrorCode.INVALID_FUNCTION_ARGUMENT;
@@ -78,62 +74,6 @@ public final class JsonFormatSupport {
         return new ColumnsMetadata(new ArrayList<>(columns.keySet()), new ArrayList<>(columns.values()), sampledRows);
     }
 
-    public static List<ColumnDefinition> parseAdditionalColumns(Map<String, Argument> arguments) {
-        Argument argument = arguments.get(JsonTableFunction.ADDITIONAL_COLUMNS_ARGUMENT);
-        if (!(argument instanceof ScalarArgument scalarArgument)) {
-            return List.of();
-        }
-        Object value = scalarArgument.getValue();
-        if (!(value instanceof Slice slice)) {
-            return List.of();
-        }
-        String specification = slice.toStringUtf8().trim();
-        if (specification.isEmpty()) {
-            return List.of();
-        }
-        List<ColumnDefinition> result = new ArrayList<>();
-        String[] tokens = specification.split(",");
-        for (String token : tokens) {
-            String entry = token.trim();
-            if (entry.isEmpty()) {
-                continue;
-            }
-            int separator = entry.indexOf(':');
-            if (separator <= 0 || separator == entry.length() - 1) {
-                throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "Invalid additional column specification: " + entry);
-            }
-            String name = entry.substring(0, separator).trim();
-            String typeToken = entry.substring(separator + 1).trim();
-            if (name.isEmpty() || typeToken.isEmpty()) {
-                throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "Invalid additional column specification: " + entry);
-            }
-            ColumnType columnType = ColumnType.fromSpecification(typeToken);
-            result.add(new ColumnDefinition(name, columnType));
-        }
-        return List.copyOf(result);
-    }
-
-    public static void mergeAdditionalColumns(List<String> names, List<ColumnType> types, List<ColumnDefinition> additionalColumns) {
-        for (ColumnDefinition definition : additionalColumns) {
-            int existingIndex = names.indexOf(definition.name());
-            if (existingIndex >= 0) {
-                types.set(existingIndex, definition.type());
-            }
-            else {
-                names.add(definition.name());
-                types.add(definition.type());
-            }
-        }
-    }
-
-    public static List<String> describeColumns(List<String> names, List<ColumnType> types) {
-        List<String> summary = new ArrayList<>(names.size());
-        for (int i = 0; i < names.size(); i++) {
-            summary.add(names.get(i) + ":" + types.get(i).name().toLowerCase(Locale.ROOT));
-        }
-        return summary;
-    }
-
     public static ObjectNode parseObject(String json, String path) {
         try {
             JsonNode node = OBJECT_MAPPER.readTree(json);
@@ -152,13 +92,14 @@ public final class JsonFormatSupport {
             Charset charset,
             String path,
             Map<String, Integer> columnIndexes,
-            List<ColumnType> columnTypes) {
+            JsonTableFunction.JsonSchema schema) {
+        boolean explicit = !schema.declaredTypes().isEmpty();
         try (JsonParser parser = newParser(jsonBytes, charset)) {
             if (parser.nextToken() != JsonToken.START_OBJECT) {
                 throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "JSON row must be an object in " + path);
             }
 
-            Object[] values = new Object[columnTypes.size()];
+            Object[] values = new Object[schema.columns().size()];
             while (parser.nextToken() != JsonToken.END_OBJECT) {
                 if (parser.currentToken() != JsonToken.FIELD_NAME) {
                     throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "Invalid JSON object in " + path);
@@ -166,13 +107,18 @@ public final class JsonFormatSupport {
                 String fieldName = parser.currentName();
                 JsonToken valueToken = parser.nextToken();
                 Integer index = columnIndexes.get(fieldName);
+                if (index == null && explicit) {
+                    parser.skipChildren();
+                    continue;
+                }
                 if (index == null) {
                     throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "Unexpected JSON field '" + fieldName + "' in " + path);
                 }
-                Object value = columnTypes.get(index).read(parser, valueToken);
+                ColumnType type = explicit ? ColumnType.VARCHAR : schema.columnTypes().get(index);
+                Object value = type.read(parser, valueToken);
                 if (value == null && valueToken != JsonToken.VALUE_NULL) {
                     throw new TrinoException(INVALID_FUNCTION_ARGUMENT,
-                            "Incompatible JSON type for field '" + fieldName + "' in " + path + ": expected " + columnTypes.get(index));
+                            "Incompatible JSON type for field '" + fieldName + "' in " + path + ": expected " + type);
                 }
                 values[index] = value;
                 if (valueToken != null && valueToken.isStructStart()) {
@@ -241,13 +187,6 @@ public final class JsonFormatSupport {
             if (sampledRows < 0) {
                 throw new IllegalArgumentException("sampledRows must be >= 0");
             }
-        }
-    }
-
-    public record ColumnDefinition(String name, ColumnType type) {
-        public ColumnDefinition {
-            name = requireNonNull(name, "name is null");
-            type = requireNonNull(type, "type is null");
         }
     }
 
@@ -350,17 +289,6 @@ public final class JsonFormatSupport {
         abstract Object read(JsonParser parser, JsonToken token) throws IOException;
 
         abstract void writeValue(BlockBuilder blockBuilder, Object value);
-
-        static ColumnType fromSpecification(String value) {
-            String normalized = value.trim().toUpperCase(Locale.ROOT);
-            return switch (normalized) {
-                case "BOOLEAN", "BOOL" -> BOOLEAN;
-                case "BIGINT", "LONG", "INT64" -> BIGINT;
-                case "DOUBLE", "FLOAT", "DECIMAL" -> DOUBLE;
-                case "VARCHAR", "STRING", "JSON", "TEXT" -> VARCHAR;
-                default -> throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "Unsupported additional column type: " + value);
-            };
-        }
     }
 
 }

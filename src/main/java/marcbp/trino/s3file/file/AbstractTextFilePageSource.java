@@ -68,8 +68,13 @@ public abstract class AbstractTextFilePageSource<H extends BaseTextFileHandle, T
         this.sessionClient = requireNonNull(s3ClientBuilder, "s3ClientBuilder is null").forSession(session);
     }
 
-    protected final List<Type> projectedTypes() {
-        return projectedTypes;
+    protected final void appendTextColumns(PageBuilder page, Object[] values) {
+        for (int i = 0; i < projectedColumns.size(); i++) {
+            var column = projectedColumns.get(i);
+            DeclaredColumns.write(page.getBlockBuilder(i), projectedTypes.get(i),
+                    (String) values[column.getOrdinalPosition()], column.getName(), split.object().path());
+        }
+        page.declarePosition();
     }
 
     protected final void addBytesWithinPrimary(long delta) {

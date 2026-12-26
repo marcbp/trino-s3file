@@ -158,7 +158,7 @@ class JsonTableFunctionTest {
     }
 
     @Test
-    void analyzeAppliesAdditionalColumns() {
+    void analyzeInfersFieldsFromLaterRows() {
         when(sessionClient.openStream(eq(PATH), eq(0L), any(), any(), any())).thenAnswer(invocation ->
                 new ByteArrayInputStream(("""
                         {"event_id":1}
@@ -168,7 +168,6 @@ class JsonTableFunctionTest {
 
         Map<String, Argument> arguments = Map.of(
                 "PATH", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice(PATH)),
-                "ADDITIONAL_COLUMNS", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice("campaign:varchar,score:double")),
                 "ENCODING", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice("ISO-8859-1"))
         );
 

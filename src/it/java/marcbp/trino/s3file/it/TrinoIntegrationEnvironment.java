@@ -142,6 +142,10 @@ final class TrinoIntegrationEnvironment implements AutoCloseable {
             putObject(prefix + ".csv", "\ufeffvalue\r\né\r\n終\r\n".getBytes(encoding));
             putObject(prefix + ".jsonl", "\ufeff{\"value\":\"é\"}\r\n{\"value\":\"終\"}\r\n".getBytes(encoding));
         }
+        putObject("typed.jsonl", """
+                {"amount":1234567890123456789.12,"ts":"2026-03-01 12:34:56.123456789","day":"2026-03-01",
+                 "uid":"123e4567-e89b-12d3-a456-426614174000","extra":{"nested":true}}
+                """.replace("\n", ""));
         putObject("data.csv", CSV_DATA);
         putObject("data.jsonl", JSON_DATA);
         putObject("data.txt", TXT_DATA);

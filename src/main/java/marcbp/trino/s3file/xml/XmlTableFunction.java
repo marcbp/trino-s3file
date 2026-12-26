@@ -6,7 +6,6 @@ import io.airlift.log.Logger;
 import io.airlift.slice.Slices;
 import io.trino.spi.PageBuilder;
 import io.trino.spi.TrinoException;
-import io.trino.spi.block.BlockBuilder;
 import io.trino.spi.connector.ConnectorAccessControl;
 import io.trino.spi.connector.ConnectorPageSource;
 import io.trino.spi.connector.ConnectorSession;
@@ -22,6 +21,7 @@ import io.trino.spi.type.VarcharType;
 import marcbp.trino.s3file.S3FileColumnHandle;
 import marcbp.trino.s3file.file.AbstractTextFilePageSource;
 import marcbp.trino.s3file.file.BaseTextFileHandle;
+import marcbp.trino.s3file.file.DeclaredColumns;
 import marcbp.trino.s3file.file.FileSelection;
 import marcbp.trino.s3file.file.FileSplit;
 import marcbp.trino.s3file.file.PageSettings;
@@ -45,6 +45,7 @@ import static io.airlift.slice.SizeOf.sizeOfByteArray;
 import static io.airlift.slice.SizeOf.sizeOfCharArray;
 import static io.trino.spi.StandardErrorCode.INVALID_FUNCTION_ARGUMENT;
 import static java.util.Objects.requireNonNull;
+import static marcbp.trino.s3file.util.TableFunctionArguments.columnsArgumentSpecification;
 import static marcbp.trino.s3file.util.TableFunctionArguments.encodingArgumentSpecification;
 import static marcbp.trino.s3file.util.TableFunctionArguments.fileArguments;
 import static marcbp.trino.s3file.util.TableFunctionArguments.optionalBoolean;
@@ -94,7 +95,8 @@ public final class XmlTableFunction extends AbstractConnectorTableFunction {
                                 .name(INVALID_ROW_COLUMN_ARGUMENT)
                                 .type(VarcharType.VARCHAR)
                                 .defaultValue(Slices.utf8Slice("_errors"))
-                                .build()
+                                .build(),
+                        columnsArgumentSpecification()
                 ),
                 ReturnTypeSpecification.GenericTable.GENERIC_TABLE);
         this.s3ClientBuilder = requireNonNull(s3ClientBuilder, "s3ClientBuilder is null");
@@ -107,6 +109,7 @@ public final class XmlTableFunction extends AbstractConnectorTableFunction {
                                          Map<String, Argument> arguments,
                                          ConnectorAccessControl accessControl) {
         String s3Path = requirePath(arguments);
+        var declared = DeclaredColumns.from(arguments);
         Charset charset = resolveEncoding(arguments);
         String rowElement = resolveRowElement(arguments);
         boolean includeText = resolveIncludeText(arguments);
@@ -118,10 +121,15 @@ public final class XmlTableFunction extends AbstractConnectorTableFunction {
 
         try (S3ClientBuilder.SessionClient s3 = s3ClientBuilder.forSession(session)) {
             selection = FileSelection.resolve(s3, s3Path, arguments);
-            schema = selection.infer(s3, charset, (reader, object) ->
-                    XmlFormatSupport.inferSchema(reader, object.path(), rowElement));
-            if (!includeText) {
-                schema = filterTextColumn(schema);
+            if (declared.names().isEmpty()) {
+                schema = selection.infer(s3, charset, (reader, object) ->
+                        XmlFormatSupport.inferSchema(reader, object.path(), rowElement));
+                if (!includeText) {
+                    schema = filterTextColumn(schema);
+                }
+            }
+            else {
+                schema = XmlFormatSupport.Schema.declared(declared, includeText);
             }
             if (!invalidRowColumn.isEmpty()) {
                 schema = XmlFormatSupport.appendRawColumn(schema, invalidRowColumn);
@@ -243,7 +251,9 @@ public final class XmlTableFunction extends AbstractConnectorTableFunction {
 
         @Override
         public List<Type> dataColumnTypes() {
-            return Collections.nCopies(schema.columns().size(), VarcharType.VARCHAR);
+            return schema.declaredTypes().isEmpty()
+                    ? Collections.nCopies(schema.columns().size(), VarcharType.VARCHAR)
+                    : schema.declaredTypes();
         }
     }
 
@@ -291,19 +301,7 @@ public final class XmlTableFunction extends AbstractConnectorTableFunction {
 
         @Override
         protected void appendRecord(PageBuilder pageBuilder, String[] values) {
-            for (int outputIndex = 0; outputIndex < projectedColumns.size(); outputIndex++) {
-                S3FileColumnHandle columnHandle = projectedColumns.get(outputIndex);
-                int sourceIndex = columnHandle.getOrdinalPosition();
-                BlockBuilder blockBuilder = pageBuilder.getBlockBuilder(outputIndex);
-                String value = values[sourceIndex];
-                if (value == null) {
-                    blockBuilder.appendNull();
-                }
-                else {
-                    ((VarcharType) projectedTypes().get(outputIndex)).writeSlice(blockBuilder, Slices.utf8Slice(value));
-                }
-            }
-            pageBuilder.declarePosition();
+            appendTextColumns(pageBuilder, values);
         }
 
         @Override

@@ -7,6 +7,7 @@ import io.trino.spi.connector.ConnectorTransactionHandle;
 import io.trino.spi.connector.SourcePage;
 import io.trino.spi.function.table.Argument;
 import io.trino.spi.function.table.Descriptor;
+import io.trino.spi.function.table.DescriptorArgument;
 import io.trino.spi.function.table.ScalarArgument;
 import io.trino.spi.function.table.TableFunctionAnalysis;
 import io.trino.spi.type.BigintType;
@@ -56,6 +57,18 @@ class CsvTableFunctionTest {
         reset(s3ClientBuilder, sessionClient);
         when(s3ClientBuilder.forSession(any(ConnectorSession.class))).thenReturn(sessionClient);
         doNothing().when(sessionClient).close();
+    }
+
+    @Test
+    void declaredColumnsAvoidSamplingTheObject() {
+        when(sessionClient.getObjectMetadata(PATH)).thenReturn(new ObjectMetadata(64L, Optional.empty(), Optional.empty()));
+        var columns = Descriptor.descriptor(List.of("id"), List.of(BigintType.BIGINT));
+        var analysis = function.analyze(mock(ConnectorSession.class), new ConnectorTransactionHandle() {}, Map.of(
+                "PATH", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice(PATH)),
+                "COLUMNS", new DescriptorArgument(Optional.of(columns))), null);
+
+        assertEquals(columns, analysis.getReturnedType().orElseThrow());
+        verify(sessionClient, never()).openStream(any(), anyLong(), any(), any(), any());
     }
 
     @Test
