@@ -107,7 +107,7 @@ public final class JsonFormatSupport {
             Map<String, Integer> columnIndexes,
             JsonTableFunction.JsonSchema schema,
             boolean[] required) {
-        boolean explicit = !schema.declaredTypes().isEmpty();
+        boolean explicit = schema.declared();
         try (JsonParser parser = newParser(jsonBytes, charset)) {
             if (parser.nextToken() != JsonToken.START_OBJECT) {
                 throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "JSON row must be an object in " + path);

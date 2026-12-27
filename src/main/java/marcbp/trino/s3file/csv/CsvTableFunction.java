@@ -14,7 +14,6 @@ import io.trino.spi.connector.ConnectorSession;
 import io.trino.spi.connector.ConnectorTransactionHandle;
 import io.trino.spi.function.table.AbstractConnectorTableFunction;
 import io.trino.spi.function.table.Argument;
-import io.trino.spi.function.table.Descriptor;
 import io.trino.spi.function.table.ReturnTypeSpecification;
 import io.trino.spi.function.table.ScalarArgumentSpecification;
 import io.trino.spi.function.table.TableFunctionAnalysis;
@@ -141,10 +140,7 @@ public final class CsvTableFunction extends AbstractConnectorTableFunction {
                 new ScanSettings(splitSizeBytes, pageSettings, charset.name(), mode),
                 new CsvSchema(columnNames, declared.types()),
                 new CsvOptions(delimiter, headerPresent, multiline));
-        return TableFunctionAnalysis.builder()
-                .returnedType(Descriptor.descriptor(handle.columnNames(), handle.resolveColumnTypes()))
-                .handle(handle)
-                .build();
+        return handle.analysis();
     }
 
     private static char resolveDelimiter(Map<String, Argument> arguments) {
@@ -191,7 +187,7 @@ public final class CsvTableFunction extends AbstractConnectorTableFunction {
                 ScanSettings scan,
                 CsvSchema schema,
                 CsvOptions options) {
-            super(selection, scan);
+            super(selection, scan, schema.columns(), schema.declaredTypes());
             this.schema = requireNonNull(schema, "schema is null");
             this.options = requireNonNull(options, "options is null");
         }
@@ -202,7 +198,7 @@ public final class CsvTableFunction extends AbstractConnectorTableFunction {
                 @JsonProperty("scan") ScanSettings scan,
                 @JsonProperty("schema") CsvSchema schema,
                 @JsonProperty("options") CsvOptions options) {
-            super(pathColumn, scan);
+            super(pathColumn, scan, schema.columns(), schema.declaredTypes());
             this.schema = requireNonNull(schema, "schema is null");
             this.options = requireNonNull(options, "options is null");
         }
@@ -225,16 +221,6 @@ public final class CsvTableFunction extends AbstractConnectorTableFunction {
         @JsonProperty("options")
         public CsvOptions options() {
             return options;
-        }
-
-        @Override
-        public List<String> dataColumnNames() {
-            return schema.columns();
-        }
-
-        @Override
-        public List<Type> dataColumnTypes() {
-            return schema.declaredTypes().isEmpty() ? Collections.nCopies(schema.columns().size(), VarcharType.VARCHAR) : schema.declaredTypes();
         }
     }
 
@@ -275,7 +261,7 @@ public final class CsvTableFunction extends AbstractConnectorTableFunction {
             var line = record.orElseThrow();
             long bytesConsumed = line.bytesConsumed();
             String value = line.value(charset);
-            String raw = handle.scan().capture() ? value : null;
+            String raw = capturesRaw() ? value : null;
             boolean blank = value.isBlank();
             String[] values;
             try {

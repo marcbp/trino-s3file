@@ -12,11 +12,9 @@ import io.trino.spi.connector.ConnectorSession;
 import io.trino.spi.connector.ConnectorTransactionHandle;
 import io.trino.spi.function.table.AbstractConnectorTableFunction;
 import io.trino.spi.function.table.Argument;
-import io.trino.spi.function.table.Descriptor;
 import io.trino.spi.function.table.ReturnTypeSpecification;
 import io.trino.spi.function.table.ScalarArgumentSpecification;
 import io.trino.spi.function.table.TableFunctionAnalysis;
-import io.trino.spi.type.Type;
 import io.trino.spi.type.VarcharType;
 import marcbp.trino.s3file.S3FileColumnHandle;
 import marcbp.trino.s3file.file.AbstractTextFilePageSource;
@@ -34,7 +32,6 @@ import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
 import java.nio.charset.Charset;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import javax.xml.stream.XMLStreamException;
@@ -141,10 +138,7 @@ public final class XmlTableFunction extends AbstractConnectorTableFunction {
                 new ScanSettings(Integer.MAX_VALUE, pageSettings, charset.name(), mode),
                 schema,
                 new XmlOptions(rowElement, emptyAsNull));
-        return TableFunctionAnalysis.builder()
-                .returnedType(Descriptor.descriptor(handle.columnNames(), handle.resolveColumnTypes()))
-                .handle(handle)
-                .build();
+        return handle.analysis();
     }
 
     private static String resolveRowElement(Map<String, Argument> arguments) {
@@ -195,7 +189,7 @@ public final class XmlTableFunction extends AbstractConnectorTableFunction {
                 ScanSettings scan,
                 XmlFormatSupport.Schema schema,
                 XmlOptions options) {
-            super(selection, scan);
+            super(selection, scan, schema.columnNames(), schema.declaredTypes());
             this.schema = requireNonNull(schema, "schema is null");
             this.options = requireNonNull(options, "options is null");
         }
@@ -206,7 +200,7 @@ public final class XmlTableFunction extends AbstractConnectorTableFunction {
                 @JsonProperty("scan") ScanSettings scan,
                 @JsonProperty("schema") XmlFormatSupport.Schema schema,
                 @JsonProperty("options") XmlOptions options) {
-            super(pathColumn, scan);
+            super(pathColumn, scan, schema.columnNames(), schema.declaredTypes());
             this.schema = requireNonNull(schema, "schema is null");
             this.options = requireNonNull(options, "options is null");
         }
@@ -229,18 +223,6 @@ public final class XmlTableFunction extends AbstractConnectorTableFunction {
         @JsonProperty("options")
         public XmlOptions options() {
             return options;
-        }
-
-        @Override
-        public List<String> dataColumnNames() {
-            return schema.columnNames();
-        }
-
-        @Override
-        public List<Type> dataColumnTypes() {
-            return schema.declaredTypes().isEmpty()
-                    ? Collections.nCopies(schema.columns().size(), VarcharType.VARCHAR)
-                    : schema.declaredTypes();
         }
     }
 
@@ -279,7 +261,7 @@ public final class XmlTableFunction extends AbstractConnectorTableFunction {
             }
             try {
                 return XmlFormatSupport.readNextRecord(xmlReader, handle.schema(),
-                        handle.options().rowElement(), handle.options().emptyAsNull(), handle.scan().capture());
+                        handle.options().rowElement(), handle.options().emptyAsNull(), capturesRaw());
             }
             catch (XMLStreamException e) {
                 throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "Failed to read XML record for " + split.object().path(), e);

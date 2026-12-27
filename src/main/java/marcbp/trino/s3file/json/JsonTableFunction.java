@@ -13,7 +13,6 @@ import io.trino.spi.connector.ConnectorSession;
 import io.trino.spi.connector.ConnectorTransactionHandle;
 import io.trino.spi.function.table.AbstractConnectorTableFunction;
 import io.trino.spi.function.table.Argument;
-import io.trino.spi.function.table.Descriptor;
 import io.trino.spi.function.table.ReturnTypeSpecification;
 import io.trino.spi.function.table.ScalarArgument;
 import io.trino.spi.function.table.ScalarArgumentSpecification;
@@ -128,10 +127,7 @@ public final class JsonTableFunction extends AbstractConnectorTableFunction {
                 selection,
                 new ScanSettings(splitSizeBytes, pageSettings, charset.name(), mode),
                 schema);
-        return TableFunctionAnalysis.builder()
-                .returnedType(Descriptor.descriptor(handle.columnNames(), handle.resolveColumnTypes()))
-                .handle(handle)
-                .build();
+        return handle.analysis();
     }
 
     private static int resolveSchemaSampleRows(Map<String, Argument> arguments) {
@@ -172,6 +168,18 @@ public final class JsonTableFunction extends AbstractConnectorTableFunction {
             columns = List.copyOf(requireNonNull(columns, "columns is null"));
             columnTypes = List.copyOf(columnTypes);
             declaredTypes = List.copyOf(declaredTypes);
+            if ((!declaredTypes.isEmpty() && !columnTypes.isEmpty())
+                    || columnTypes.size() + declaredTypes.size() != columns.size()) {
+                throw new IllegalArgumentException("Expected one inferred or declared type per JSON column");
+            }
+        }
+
+        boolean declared() {
+            return !declaredTypes.isEmpty();
+        }
+
+        List<Type> types() {
+            return declared() ? declaredTypes : columnTypes.stream().map(ColumnType::trinoType).toList();
         }
     }
 
@@ -182,7 +190,7 @@ public final class JsonTableFunction extends AbstractConnectorTableFunction {
                 FileSelection selection,
                 ScanSettings scan,
                 JsonSchema schema) {
-            super(selection, scan);
+            super(selection, scan, schema.columns(), schema.types());
             this.schema = requireNonNull(schema, "schema is null");
         }
 
@@ -191,7 +199,7 @@ public final class JsonTableFunction extends AbstractConnectorTableFunction {
                 @JsonProperty("pathColumn") String pathColumn,
                 @JsonProperty("scan") ScanSettings scan,
                 @JsonProperty("schema") JsonSchema schema) {
-            super(pathColumn, scan);
+            super(pathColumn, scan, schema.columns(), schema.types());
             this.schema = requireNonNull(schema, "schema is null");
         }
 
@@ -203,18 +211,6 @@ public final class JsonTableFunction extends AbstractConnectorTableFunction {
         @JsonProperty("schema")
         public JsonSchema schema() {
             return schema;
-        }
-
-        @Override
-        public List<String> dataColumnNames() {
-            return schema.columns();
-        }
-
-        @Override
-        public List<Type> dataColumnTypes() {
-            return schema.declaredTypes().isEmpty()
-                    ? schema.columnTypes().stream().map(ColumnType::trinoType).toList()
-                    : schema.declaredTypes();
         }
     }
 
@@ -229,7 +225,7 @@ public final class JsonTableFunction extends AbstractConnectorTableFunction {
                 List<S3FileColumnHandle> projectedColumns) {
             super(session, s3ClientBuilder, handle, split, projectedColumns, "\n", true);
             var names = handle.schema().columns();
-            columnIndexes = handle.schema().declaredTypes().isEmpty()
+            columnIndexes = !handle.schema().declared()
                     ? new HashMap<>()
                     : new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
             for (int i = 0; i < names.size(); i++) {
@@ -250,24 +246,24 @@ public final class JsonTableFunction extends AbstractConnectorTableFunction {
             }
             try {
                 Object[] values = JsonFormatSupport.parseRecord(lineRecord.valueBytes(), charset,
-                        split.object().path(), columnIndexes, handle.schema(), requiredColumns);
+                        split.object().path(), columnIndexes, handle.schema(), requiredColumns());
                 return new RecordReadResult.Produce<>(values, lineBytes,
-                        handle.scan().capture() ? () -> lineRecord.value(charset) : null);
+                        capturesRaw() ? () -> lineRecord.value(charset) : null);
             }
             catch (TrinoException e) {
-                return new RecordReadResult.Reject<>(e, lineBytes, handle.scan().capture() ? lineRecord.value(charset) : null);
+                return new RecordReadResult.Reject<>(e, lineBytes, capturesRaw() ? lineRecord.value(charset) : null);
             }
         }
 
         @Override
         protected void appendRecord(PageBuilder pageBuilder, Object[] values) {
-            if (!handle.schema().declaredTypes().isEmpty()) {
+            if (handle.schema().declared()) {
                 appendTextColumns(pageBuilder, values);
                 return;
             }
-            for (int outputIndex = 0; outputIndex < projectedColumns.size(); outputIndex++) {
+            for (int outputIndex = 0; outputIndex < projectedColumns().size(); outputIndex++) {
                 BlockBuilder blockBuilder = pageBuilder.getBlockBuilder(outputIndex);
-                int index = projectedColumns.get(outputIndex).getOrdinalPosition();
+                int index = projectedColumns().get(outputIndex).getOrdinalPosition();
                 handle.schema().columnTypes().get(index).writeValue(blockBuilder, values[index]);
             }
             pageBuilder.declarePosition();

@@ -14,12 +14,10 @@ import io.trino.spi.connector.ConnectorSession;
 import io.trino.spi.connector.ConnectorTransactionHandle;
 import io.trino.spi.function.table.AbstractConnectorTableFunction;
 import io.trino.spi.function.table.Argument;
-import io.trino.spi.function.table.Descriptor;
 import io.trino.spi.function.table.ReturnTypeSpecification;
 import io.trino.spi.function.table.ScalarArgument;
 import io.trino.spi.function.table.ScalarArgumentSpecification;
 import io.trino.spi.function.table.TableFunctionAnalysis;
-import io.trino.spi.type.Type;
 import io.trino.spi.type.VarcharType;
 import marcbp.trino.s3file.S3FileColumnHandle;
 import marcbp.trino.s3file.file.AbstractDelimitedFilePageSource;
@@ -113,10 +111,7 @@ public final class TextTableFunction extends AbstractConnectorTableFunction {
                 selection,
                 new ScanSettings(splitSizeBytes, pageSettings, charset.name()),
                 new TextOptions(lineBreak));
-        return TableFunctionAnalysis.builder()
-                .returnedType(Descriptor.descriptor(handle.columnNames(), handle.resolveColumnTypes()))
-                .handle(handle)
-                .build();
+        return handle.analysis();
     }
 
     public ConnectorPageSource createPageSource(ConnectorSession session, Handle handle, FileSplit split, List<S3FileColumnHandle> columns) {
@@ -137,7 +132,7 @@ public final class TextTableFunction extends AbstractConnectorTableFunction {
                 FileSelection selection,
                 ScanSettings scan,
                 TextOptions options) {
-            super(selection, scan);
+            super(selection, scan, List.of("line"), List.of());
             this.options = requireNonNull(options, "options is null");
         }
 
@@ -146,7 +141,7 @@ public final class TextTableFunction extends AbstractConnectorTableFunction {
                 @JsonProperty("pathColumn") String pathColumn,
                 @JsonProperty("scan") ScanSettings scan,
                 @JsonProperty("options") TextOptions options) {
-            super(pathColumn, scan);
+            super(pathColumn, scan, List.of("line"), List.of());
             this.options = requireNonNull(options, "options is null");
         }
 
@@ -158,16 +153,6 @@ public final class TextTableFunction extends AbstractConnectorTableFunction {
         @JsonProperty("options")
         public TextOptions options() {
             return options;
-        }
-
-        @Override
-        public List<String> dataColumnNames() {
-            return List.of("line");
-        }
-
-        @Override
-        public List<Type> dataColumnTypes() {
-            return List.of(VarcharType.createUnboundedVarcharType());
         }
     }
 
@@ -194,7 +179,7 @@ public final class TextTableFunction extends AbstractConnectorTableFunction {
 
         @Override
         protected void appendRecord(PageBuilder pageBuilder, String payload) {
-            if (!projectedColumns.isEmpty()) {
+            if (!projectedColumns().isEmpty()) {
                 BlockBuilder blockBuilder = pageBuilder.getBlockBuilder(0);
                 TextFormatSupport.writeLine(blockBuilder, VarcharType.VARCHAR, payload);
             }

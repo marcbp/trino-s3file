@@ -3,6 +3,8 @@ package marcbp.trino.s3file.file;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.trino.spi.TrinoException;
+import io.trino.spi.function.table.Descriptor;
+import io.trino.spi.function.table.TableFunctionAnalysis;
 import io.trino.spi.type.Type;
 import io.trino.spi.type.VarcharType;
 import marcbp.trino.s3file.util.CharsetUtils;
@@ -28,14 +30,65 @@ public abstract class BaseTextFileHandle implements RuntimeTableHandle {
     private final Source source;
     private final ScanSettings scan;
 
-    protected BaseTextFileHandle(FileSelection selection, ScanSettings scan) {
-        this.source = requireNonNull(selection, "selection is null");
-        this.scan = requireNonNull(scan, "scan is null");
+    enum Kind { DATA, ERROR, PATH }
+
+    record Column(String name, Type type, Kind kind) {}
+
+    private final List<Column> columns;
+    private final List<String> names;
+    private final List<Type> types;
+    private final int dataCount;
+
+    protected BaseTextFileHandle(FileSelection selection, ScanSettings scan, List<String> names, List<Type> types) {
+        this((Source) selection, scan, names, types);
     }
 
-    protected BaseTextFileHandle(String pathColumn, ScanSettings scan) {
-        this.source = new Worker(requireNonNull(pathColumn, "pathColumn is null"));
+    protected BaseTextFileHandle(String pathColumn, ScanSettings scan, List<String> names, List<Type> types) {
+        this(new Worker(requireNonNull(pathColumn, "pathColumn is null")), scan, names, types);
+    }
+
+    private BaseTextFileHandle(Source source, ScanSettings scan, List<String> names, List<Type> types) {
+        this.source = requireNonNull(source, "source is null");
         this.scan = requireNonNull(scan, "scan is null");
+        dataCount = names.size();
+        if (!types.isEmpty() && types.size() != dataCount) {
+            throw new IllegalArgumentException("Column names and types must have the same size");
+        }
+        var output = new ArrayList<Column>();
+        for (int i = 0; i < dataCount; i++) {
+            output.add(new Column(names.get(i), types.isEmpty() ? VarcharType.VARCHAR : types.get(i), Kind.DATA));
+        }
+        if (scan.capture()) {
+            if (names.stream().anyMatch("_errors"::equalsIgnoreCase)) {
+                throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "Capture conflicts with data column _errors");
+            }
+            output.add(new Column("_errors", VarcharType.VARCHAR, Kind.ERROR));
+        }
+        String path = source.pathColumn();
+        if (!path.isEmpty()) {
+            if (output.stream().anyMatch(column -> path.equalsIgnoreCase(column.name()))) {
+                throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "PATH_COLUMN conflicts with a data column: " + path);
+            }
+            output.add(new Column(path, VarcharType.VARCHAR, Kind.PATH));
+        }
+        columns = List.copyOf(output);
+        this.names = columns.stream().map(Column::name).toList();
+        this.types = columns.stream().map(Column::type).toList();
+    }
+
+    final List<Column> columns() {
+        return columns;
+    }
+
+    final int dataCount() {
+        return dataCount;
+    }
+
+    public final TableFunctionAnalysis analysis() {
+        return TableFunctionAnalysis.builder()
+                .returnedType(Descriptor.descriptor(names, types))
+                .handle(this)
+                .build();
     }
 
     @JsonIgnore
@@ -76,33 +129,12 @@ public abstract class BaseTextFileHandle implements RuntimeTableHandle {
 
     @JsonIgnore
     public final List<String> columnNames() {
-        var names = new ArrayList<>(dataColumnNames());
-        if (scan.capture()) {
-            if (names.stream().anyMatch("_errors"::equalsIgnoreCase)) {
-                throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "Capture conflicts with data column _errors");
-            }
-            names.add("_errors");
-        }
-        if (!pathColumn().isEmpty()) {
-            if (names.stream().anyMatch(name -> name.equalsIgnoreCase(pathColumn()))) {
-                throw new TrinoException(INVALID_FUNCTION_ARGUMENT,
-                        "PATH_COLUMN conflicts with a data column: " + pathColumn());
-            }
-            names.add(pathColumn());
-        }
-        return List.copyOf(names);
+        return names;
     }
 
     @JsonIgnore
     public final List<Type> resolveColumnTypes() {
-        var types = new ArrayList<>(dataColumnTypes());
-        if (scan.capture()) {
-            types.add(VarcharType.VARCHAR);
-        }
-        if (!pathColumn().isEmpty()) {
-            types.add(VarcharType.VARCHAR);
-        }
-        return List.copyOf(types);
+        return types;
     }
 
     @JsonIgnore
@@ -112,10 +144,4 @@ public abstract class BaseTextFileHandle implements RuntimeTableHandle {
 
     @JsonIgnore
     public abstract String format();
-
-    @JsonIgnore
-    public abstract List<String> dataColumnNames();
-
-    @JsonIgnore
-    public abstract List<Type> dataColumnTypes();
 }
