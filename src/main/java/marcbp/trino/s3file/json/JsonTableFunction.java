@@ -50,15 +50,15 @@ import static marcbp.trino.s3file.util.TableFunctionArguments.fileArguments;
 import static marcbp.trino.s3file.util.TableFunctionArguments.requirePath;
 import static marcbp.trino.s3file.util.TableFunctionArguments.resolveEncoding;
 import static marcbp.trino.s3file.util.TableFunctionArguments.resolveSplitSizeBytes;
-import static marcbp.trino.s3file.util.TableFunctionArguments.splitSizeMbArgumentSpecification;
+import static marcbp.trino.s3file.util.TableFunctionArguments.splitSizeArgumentSpecification;
 
 /**
  * Table function that streams newline-delimited JSON objects from S3-compatible storage.
  */
 public final class JsonTableFunction extends AbstractConnectorTableFunction {
 
-    static final String SCHEMA_SAMPLE_ROWS_ARGUMENT = "SCHEMA_SAMPLE_ROWS";
-    private static final long DEFAULT_SCHEMA_SAMPLE_ROWS = 100L;
+    static final String SAMPLE_ROWS_ARGUMENT = "SAMPLE_ROWS";
+    private static final long DEFAULT_SAMPLE_ROWS = 100L;
     private final S3ClientBuilder s3ClientBuilder;
     private final int defaultSplitSizeBytes;
     private final PageSettings pageSettings;
@@ -78,11 +78,11 @@ public final class JsonTableFunction extends AbstractConnectorTableFunction {
                 "load",
                 fileArguments(
                         encodingArgumentSpecification(),
-                        splitSizeMbArgumentSpecification(),
+                        splitSizeArgumentSpecification(),
                         ScalarArgumentSpecification.builder()
-                                .name(SCHEMA_SAMPLE_ROWS_ARGUMENT)
+                                .name(SAMPLE_ROWS_ARGUMENT)
                                 .type(BigintType.BIGINT)
-                                .defaultValue(DEFAULT_SCHEMA_SAMPLE_ROWS)
+                                .defaultValue(DEFAULT_SAMPLE_ROWS)
                                 .build(),
                         columnsArgumentSpecification(),
                         onErrorArgumentSpecification()
@@ -131,22 +131,22 @@ public final class JsonTableFunction extends AbstractConnectorTableFunction {
     }
 
     private static int resolveSchemaSampleRows(Map<String, Argument> arguments) {
-        ScalarArgument sampleRowsArgument = (ScalarArgument) arguments.get(SCHEMA_SAMPLE_ROWS_ARGUMENT);
+        ScalarArgument sampleRowsArgument = (ScalarArgument) arguments.get(SAMPLE_ROWS_ARGUMENT);
         if (sampleRowsArgument == null) {
-            return (int) DEFAULT_SCHEMA_SAMPLE_ROWS;
+            return (int) DEFAULT_SAMPLE_ROWS;
         }
 
         Object rawValue = sampleRowsArgument.getValue();
         if (!(rawValue instanceof Number sampleRowsValue)) {
-            throw new TrinoException(StandardErrorCode.INVALID_FUNCTION_ARGUMENT, "SCHEMA_SAMPLE_ROWS must be an integer");
+            throw new TrinoException(StandardErrorCode.INVALID_FUNCTION_ARGUMENT, "SAMPLE_ROWS must be an integer");
         }
 
         long sampleRows = sampleRowsValue.longValue();
         if (sampleRows <= 0) {
-            throw new TrinoException(StandardErrorCode.INVALID_FUNCTION_ARGUMENT, "SCHEMA_SAMPLE_ROWS must be a positive integer");
+            throw new TrinoException(StandardErrorCode.INVALID_FUNCTION_ARGUMENT, "SAMPLE_ROWS must be a positive integer");
         }
         if (sampleRows > Integer.MAX_VALUE) {
-            throw new TrinoException(StandardErrorCode.INVALID_FUNCTION_ARGUMENT, "SCHEMA_SAMPLE_ROWS is too large");
+            throw new TrinoException(StandardErrorCode.INVALID_FUNCTION_ARGUMENT, "SAMPLE_ROWS is too large");
         }
         return (int) sampleRows;
     }

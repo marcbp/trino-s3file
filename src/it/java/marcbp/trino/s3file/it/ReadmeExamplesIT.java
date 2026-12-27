@@ -250,7 +250,7 @@ class ReadmeExamplesIT {
                 FROM TABLE(
                     s3file.json.load(
                         path => 's3://mybucket/data.jsonl',
-                        schema_sample_rows => 100
+                        sample_rows => 100
                     )
                 )
                 ORDER BY CAST(id AS bigint)
@@ -321,7 +321,7 @@ class ReadmeExamplesIT {
                     FROM TABLE(
                         s3file.txt.load(
                             path => 's3://mybucket/data.txt',
-                            line_break => '\\n',
+                            record_delimiter => '\\n',
                             encoding => 'UTF-8'
                         )
                     )
@@ -353,7 +353,7 @@ class ReadmeExamplesIT {
         var rows = environment.query("""
                 SELECT length(line), substr(line, 1, 4)
                 FROM TABLE(s3file.txt.load(path => 's3://mybucket/boundary/%s.txt',
-                    line_break => '%s', split_size_mb => 1))
+                    record_delimiter => '%s', split_size => '1MB'))
                 ORDER BY length(line)
                 """.formatted(name, separator));
         assertEquals(List.of(List.of("4", "tail"), List.of("1048575", "xxxx")), rows);
@@ -379,7 +379,7 @@ class ReadmeExamplesIT {
                        sum(CAST(split_part(line, '|', 1) AS bigint))
                 FROM TABLE(s3file.txt.load(
                     path => 's3://mybucket/split-data.txt',
-                    split_size_mb => 1
+                    split_size => '1MB'
                 ))
                 """);
 
@@ -392,8 +392,8 @@ class ReadmeExamplesIT {
                 SELECT count(*), count(DISTINCT id), min(id), max(id), sum(id)
                 FROM TABLE(s3file.json.load(
                     path => 's3://mybucket/split-data.jsonl',
-                    split_size_mb => 1,
-                    schema_sample_rows => 1
+                    split_size => '1MB',
+                    sample_rows => 1
                 ))
                 """);
 
@@ -408,7 +408,7 @@ class ReadmeExamplesIT {
                     path => 's3://mybucket/split-data.csv',
                     header => true,
                     multiline => false,
-                    split_size_mb => 1
+                    split_size => '1MB'
                 ))
                 """);
 
@@ -423,7 +423,7 @@ class ReadmeExamplesIT {
                     path => 's3://mybucket/multiline.csv',
                     header => true,
                     multiline => true,
-                    split_size_mb => 1
+                    split_size => '1MB'
                 ))
                 ORDER BY CAST(id AS bigint)
                 """);
@@ -471,7 +471,7 @@ class ReadmeExamplesIT {
     void countStillRejectsMalformedJsonAfterSchemaSample() {
         AssertionError error = assertThrows(AssertionError.class, () -> environment.query("""
                 SELECT count(*) FROM TABLE(s3file.json.load(
-                    path => 's3://mybucket/malformed.jsonl', schema_sample_rows => 1
+                    path => 's3://mybucket/malformed.jsonl', sample_rows => 1
                 ))
                 """));
         assertTrue(error.getMessage().contains("Invalid JSON"), error.getMessage());
@@ -481,7 +481,7 @@ class ReadmeExamplesIT {
     @ValueSource(strings = {
             "path => ''",
             "path => 's3://mybucket/data.txt', compression => 'zip'",
-            "path => 's3://mybucket/data.txt', split_size_mb => 0",
+            "path => 's3://mybucket/data.txt', split_size => '0MB'",
             "path => 's3://mybucket/data.txt', encoding => 'not-a-charset'"
     })
     void invalidArgumentsProduceSqlErrors(String arguments) {
@@ -508,7 +508,7 @@ class ReadmeExamplesIT {
         String id = format.equals("txt") ? "CAST(split_part(line, '|', 1) AS bigint)" : "CAST(id AS bigint)";
         var rows = environment.query("SELECT _path, count(*), count(DISTINCT " + id + "), sum(" + id + ") "
                 + "FROM TABLE(s3file." + format + ".load(path => 's3://mybucket/multi/**/*." + extension
-                + "', split_size_mb => 1)) GROUP BY 1 ORDER BY 1");
+                + "', split_size => '1MB')) GROUP BY 1 ORDER BY 1");
         assertEquals(List.of(
                 List.of("s3://mybucket/multi/a." + extension, "25000", "25000", "312512500"),
                 List.of("s3://mybucket/multi/nested/b." + extension, "25000", "25000", "312512500")), rows);
@@ -583,7 +583,7 @@ class ReadmeExamplesIT {
     void gzipGlobReadsEveryFileAndPreservesItsPath(String format) throws Exception {
         String extension = format.equals("json") ? "jsonl" : format;
         String id = format.equals("txt") ? "CAST(split_part(line, '|', 1) AS bigint)" : "CAST(id AS bigint)";
-        String splitSize = format.equals("xml") ? "" : ", split_size_mb => 1";
+        String splitSize = format.equals("xml") ? "" : ", split_size => '1MB'";
         var rows = environment.query("SELECT _path, count(*), count(DISTINCT " + id + "), sum(" + id + ") "
                 + "FROM TABLE(s3file." + format + ".load(path => 's3://mybucket/gzip/" + format + "/*." + extension
                 + ".gz'" + splitSize + ")) GROUP BY 1 ORDER BY 1");
@@ -634,7 +634,7 @@ class ReadmeExamplesIT {
     void streamCodecsReadMultipleFilesWithAutoAndExplicitModes(Compression codec, String format) throws Exception {
         String prefix = "s3://mybucket/codecs/" + format + "/" + codec.name().toLowerCase(Locale.ROOT) + "/";
         String value = format.equals("txt") ? "line" : "value";
-        String splitSize = format.equals("xml") ? "" : ", split_size_mb => 1";
+        String splitSize = format.equals("xml") ? "" : ", split_size => '1MB'";
         var rows = environment.query("SELECT _path, count(*), count(DISTINCT " + value + ") FROM TABLE(s3file."
                 + format + ".load(path => '" + prefix + "part-*." + TrinoIntegrationEnvironment.compressionExtension(codec)
                 + "'" + splitSize + ")) GROUP BY 1 ORDER BY 1");

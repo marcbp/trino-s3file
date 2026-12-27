@@ -83,7 +83,7 @@ class TextTableFunctionTest {
         when(sessionClient.getObjectMetadata(eq(PATH))).thenReturn(new ObjectMetadata(2048L, Optional.of("etag-text"), Optional.of("v1")));
         Map<String, Argument> arguments = Map.of(
                 "PATH", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice(PATH)),
-                "LINE_BREAK", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice("\\r\\n"))
+                "RECORD_DELIMITER", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice("\\r\\n"))
         );
 
         TableFunctionAnalysis analysis = function.analyze(
@@ -105,7 +105,7 @@ class TextTableFunctionTest {
 
         Map<String, Argument> arguments = Map.of(
                 "PATH", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice(PATH)),
-                "SPLIT_SIZE_MB", new ScalarArgument(BigintType.BIGINT, 1L)
+                "SPLIT_SIZE", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice("1MB"))
         );
 
         TableFunctionAnalysis analysis = function.analyze(

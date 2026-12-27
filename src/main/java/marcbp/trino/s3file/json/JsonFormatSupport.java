@@ -36,13 +36,13 @@ import static java.util.Objects.requireNonNull;
  */
 public final class JsonFormatSupport {
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
-    private static final int DEFAULT_SCHEMA_SAMPLE_ROWS = 100;
+    private static final int DEFAULT_SAMPLE_ROWS = 100;
 
     private JsonFormatSupport() {
     }
 
     public static ColumnsMetadata inferColumns(BufferedReader reader, String path) throws IOException {
-        return inferColumns(reader, path, DEFAULT_SCHEMA_SAMPLE_ROWS);
+        return inferColumns(reader, path, DEFAULT_SAMPLE_ROWS);
     }
 
     public static ColumnsMetadata inferColumns(BufferedReader reader, String path, int sampleRows) throws IOException {
@@ -51,7 +51,7 @@ public final class JsonFormatSupport {
 
     static ColumnsMetadata inferColumns(BufferedReader reader, String path, int sampleRows, boolean failFast) throws IOException {
         if (sampleRows <= 0) {
-            throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "SCHEMA_SAMPLE_ROWS must be a positive integer");
+            throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "SAMPLE_ROWS must be a positive integer");
         }
 
         Map<String, ColumnType> columns = new LinkedHashMap<>();

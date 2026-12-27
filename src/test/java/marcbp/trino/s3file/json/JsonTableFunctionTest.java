@@ -115,7 +115,7 @@ class JsonTableFunctionTest {
 
         Map<String, Argument> arguments = Map.of(
                 "PATH", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice(PATH)),
-                "SCHEMA_SAMPLE_ROWS", new ScalarArgument(BigintType.BIGINT, 1L)
+                "SAMPLE_ROWS", new ScalarArgument(BigintType.BIGINT, 1L)
         );
 
         TableFunctionAnalysis analysis = function.analyze(
@@ -144,7 +144,7 @@ class JsonTableFunctionTest {
 
         Map<String, Argument> arguments = Map.of(
                 "PATH", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice(PATH)),
-                "SPLIT_SIZE_MB", new ScalarArgument(BigintType.BIGINT, 2L)
+                "SPLIT_SIZE", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice("2MB"))
         );
 
         TableFunctionAnalysis analysis = function.analyze(

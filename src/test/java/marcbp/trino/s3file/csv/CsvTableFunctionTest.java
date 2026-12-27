@@ -154,7 +154,7 @@ class CsvTableFunctionTest {
 
         Map<String, Argument> arguments = Map.of(
                 "PATH", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice(PATH)),
-                "SPLIT_SIZE_MB", new ScalarArgument(BigintType.BIGINT, 4L)
+                "SPLIT_SIZE", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice("4MB"))
         );
 
         TableFunctionAnalysis analysis = function.analyze(

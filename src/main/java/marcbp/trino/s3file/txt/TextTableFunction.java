@@ -43,13 +43,13 @@ import static marcbp.trino.s3file.util.TableFunctionArguments.fileArguments;
 import static marcbp.trino.s3file.util.TableFunctionArguments.requirePath;
 import static marcbp.trino.s3file.util.TableFunctionArguments.resolveEncoding;
 import static marcbp.trino.s3file.util.TableFunctionArguments.resolveSplitSizeBytes;
-import static marcbp.trino.s3file.util.TableFunctionArguments.splitSizeMbArgumentSpecification;
+import static marcbp.trino.s3file.util.TableFunctionArguments.splitSizeArgumentSpecification;
 
 /**
  * Table function that streams plain text files from S3-compatible storage as rows for Trino.
  */
 public final class TextTableFunction extends AbstractConnectorTableFunction {
-    private static final String LINE_BREAK_ARGUMENT = "LINE_BREAK";
+    private static final String RECORD_DELIMITER_ARGUMENT = "RECORD_DELIMITER";
     private final S3ClientBuilder s3ClientBuilder;
     private final int defaultSplitSizeBytes;
     private final PageSettings pageSettings;
@@ -69,12 +69,12 @@ public final class TextTableFunction extends AbstractConnectorTableFunction {
                 "load",
                 fileArguments(
                         ScalarArgumentSpecification.builder()
-                                .name(LINE_BREAK_ARGUMENT)
+                                .name(RECORD_DELIMITER_ARGUMENT)
                                 .type(VarcharType.VARCHAR)
                                 .defaultValue(Slices.utf8Slice("\n"))
                                 .build(),
                         encodingArgumentSpecification(),
-                        splitSizeMbArgumentSpecification()
+                        splitSizeArgumentSpecification()
                 ),
                 ReturnTypeSpecification.GenericTable.GENERIC_TABLE);
         this.s3ClientBuilder = requireNonNull(s3ClientBuilder, "s3ClientBuilder is null");
@@ -92,12 +92,12 @@ public final class TextTableFunction extends AbstractConnectorTableFunction {
         int splitSizeBytes = resolveSplitSizeBytes(arguments, defaultSplitSizeBytes);
 
         String lineBreak = "\n";
-        ScalarArgument lineBreakArg = (ScalarArgument) arguments.get(LINE_BREAK_ARGUMENT);
+        ScalarArgument lineBreakArg = (ScalarArgument) arguments.get(RECORD_DELIMITER_ARGUMENT);
         if (lineBreakArg != null && lineBreakArg.getValue() instanceof Slice delimiterSlice) {
             lineBreak = TextFormatSupport.decodeEscapes(delimiterSlice.toStringUtf8());
         }
         if (lineBreak.isEmpty()) {
-            throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "LINE_BREAK cannot be empty");
+            throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "RECORD_DELIMITER cannot be empty");
         }
 
         logger.info("Analyzing txt.load table function for path %s with line break %s", s3Path, TextFormatSupport.formatForLog(lineBreak));

@@ -50,7 +50,7 @@ import static marcbp.trino.s3file.util.TableFunctionArguments.optionalString;
 import static marcbp.trino.s3file.util.TableFunctionArguments.requirePath;
 import static marcbp.trino.s3file.util.TableFunctionArguments.resolveEncoding;
 import static marcbp.trino.s3file.util.TableFunctionArguments.resolveSplitSizeBytes;
-import static marcbp.trino.s3file.util.TableFunctionArguments.splitSizeMbArgumentSpecification;
+import static marcbp.trino.s3file.util.TableFunctionArguments.splitSizeArgumentSpecification;
 
 /**
  * Table function that reads CSV data from S3-compatible storage, inferring columns on the fly.
@@ -93,7 +93,7 @@ public final class CsvTableFunction extends AbstractConnectorTableFunction {
                                 .defaultValue(false)
                                 .build(),
                         encodingArgumentSpecification(),
-                        splitSizeMbArgumentSpecification(),
+                        splitSizeArgumentSpecification(),
                         columnsArgumentSpecification(),
                         onErrorArgumentSpecification()
                 ),

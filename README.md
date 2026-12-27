@@ -23,18 +23,18 @@ SELECT *
 FROM TABLE(
     s3file.json.load(
         path => 's3://mybucket/data.jsonl',
-        schema_sample_rows => 100
+        sample_rows => 100
     )
 );
 ```
 
 - `path` (required): exact S3 path or glob selecting newline-delimited JSON (NDJSON) files.
 - `encoding` (optional, default `'UTF-8'`): override the charset used when decoding the object.
-- `split_size_mb` (optional, default connector value `32`): target split size in MiB for distributed reads.
-- `schema_sample_rows` (optional, default `100`): number of non-empty JSON rows used to infer the schema. Fields are merged across these rows, so columns that appear later in the sample are still detected.
+- `split_size` (optional, default connector value `'32MB'`): target split size for distributed reads.
+- `sample_rows` (optional, default `100`): number of non-empty JSON rows used to infer the schema. Fields are merged across these rows, so columns that appear later in the sample are still detected.
 - Use [`columns => DESCRIPTOR(...)`](#declare-an-explicit-schema) to declare the complete schema when fields may be absent from the sample or require specific types.
 
-Fields are inferred from the first `schema_sample_rows` JSON objects: booleans map to `boolean`, integral numbers to `bigint`, floating numbers to `double`, nested objects/arrays stay as JSON text (`varchar`), and other values remain `varchar`. When a field appears with different numeric shapes in the sample, the type is widened to `double`; otherwise incompatible mixes fall back to `varchar`.
+Fields are inferred from the first `sample_rows` JSON objects: booleans map to `boolean`, integral numbers to `bigint`, floating numbers to `double`, nested objects/arrays stay as JSON text (`varchar`), and other values remain `varchar`. When a field appears with different numeric shapes in the sample, the type is widened to `double`; otherwise incompatible mixes fall back to `varchar`.
 
 **Example input** (`docker/examples/data.jsonl`)
 
@@ -68,7 +68,7 @@ FROM TABLE(
 ```
 
 - `path` (required): exact S3 path or glob selecting Parquet files.
-- `split_size_mb` (optional, default connector value `32`): target split size in MiB for distributed reads.
+- `split_size` (optional, default connector value `'32MB'`): target split size for distributed reads.
 
 The file footer supplies the schema. Parquet supports internal compression such as Snappy, Gzip and Zstd.
 
@@ -182,7 +182,7 @@ FROM TABLE(
 - `header` (optional, default `true`): when `false`, the first row is treated as data and column names default to `column_1`, `column_2`, …
 - `multiline` (optional, default `false`): allow quoted fields to contain line breaks. Multiline CSV uses one whole-file split because arbitrary byte offsets are not reliable CSV record boundaries.
 - `encoding` (optional, default `'UTF-8'`): character set for decoding the file.
-- `split_size_mb` (optional, default connector value `32`): target split size in MiB for distributed reads.
+- `split_size` (optional, default connector value `'32MB'`): target split size for distributed reads.
 
 The function returns all values as `VARCHAR`; cast in SQL as needed.
 
@@ -215,7 +215,7 @@ WITH parsed AS (
     FROM TABLE(
         s3file.txt.load(
             path => 's3://mybucket/data*.txt',
-            line_break => '\n',  -- override with '\r\n' or any custom separator
+            record_delimiter => '\n',  -- override with '\r\n' or any custom separator
             encoding => 'UTF-8'  -- override when the file is not UTF-8
         )
     )
@@ -231,9 +231,9 @@ FROM parsed;
 ```
 
 - `path` (required): exact S3 path or glob selecting text files.
-- `line_break` (optional, default `'\n'`): string separator used to split the file into rows.
+- `record_delimiter` (optional, default `'\n'`): string separator used to split the file into rows.
 - `encoding` (optional, default `'UTF-8'`): character set for decoding the file.
-- `split_size_mb` (optional, default connector value `32`): target split size in MiB for distributed reads.
+- `split_size` (optional, default connector value `'32MB'`): target split size for distributed reads.
 
 The function yields a `VARCHAR` column named `line` containing each record, plus `_path` by default for glob selections. Row order is not guaranteed. Use Trino SQL functions to split and cast the line into structured columns when needed.
 
@@ -375,7 +375,7 @@ Auto selects the codec by extension for each file; a glob can mix codecs and unc
 
 The connector can process `txt`, `csv`, and `json` files in parallel by splitting the object into byte ranges. This works best when records are much smaller than the configured split size.
 
-Splits read far enough past their primary byte boundary to finish the current logical record, so records larger than `split_size_mb` remain complete. CSV with `multiline => true` intentionally uses one whole-file split; uncompressed CSV without quoted line breaks, JSON, and TXT remain range-splittable.
+Splits read far enough past their primary byte boundary to finish the current logical record, so records larger than `split_size` remain complete. CSV with `multiline => true` intentionally uses one whole-file split; uncompressed CSV without quoted line breaks, JSON, and TXT remain range-splittable.
 
 ## Quickstart
 
@@ -393,7 +393,7 @@ s3.max-connections-per-worker=10
 s3.connection-acquisition-timeout-s=60
 ```
 
-`split_size_mb` on `txt.load`, `csv.load`, and `json.load` overrides this value per query. `xml.load` still reads whole files and does not parallelize a single object across workers.
+`split_size` on `txt.load`, `csv.load`, `json.load` and `parquet.load` overrides this value per query. `xml.load` still reads whole files and does not parallelize a single object across workers.
 
 `s3.page-batch-size` controls the maximum initial row capacity of output pages. `s3.page-target-size-mb` limits the bytes scanned before returning a page; larger values reduce page overhead but increase per-driver memory and cancellation latency. If omitted, they default to `1024` rows and `8` MiB. `s3.max-connections-per-worker` controls the S3 client connection pool size per worker. Increase it when concurrent splits start waiting for an available connection. `s3.connection-acquisition-timeout-s` sets how long the client waits for a free connection before failing the request. If omitted, the connector uses `5` connections per worker and a `5` minute acquisition timeout.
 
