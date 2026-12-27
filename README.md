@@ -16,80 +16,6 @@ A Trino connector for ad-hoc exploration, validation, or lightweight ingestion o
 - **Fault tolerant execution**: compatible with Trino's task-retry mode.
 - **Bucket and object listing**: explore S3 buckets and prefixes directly from SQL.
 
-## List S3 buckets
-
-```sql
-SELECT *
-FROM TABLE(s3file.list.buckets())
-```
-
-The function returns buckets visible to the configured S3 credentials. `creation_date` may be `NULL` for some S3-compatible backends.
-
-**Example output**
-
-| path | bucket | creation_date |
-|------|--------|---------------|
-| s3://mybucket | mybucket | NULL |
-
-## List S3 objects
-
-```sql
-SELECT *
-FROM TABLE(
-    s3file.list.objects(
-        bucket => 'mybucket'
-    )
-);
-```
-
-- `bucket` (required): bucket to inspect.
-- `prefix` (optional, default `''`): key prefix to inspect inside the bucket.
-- `recursive_listing` (optional, default `'true'`): list all objects under the prefix when enabled.
-- `include_prefixes` (optional, default `'false'`): include common prefixes as rows when `recursive_listing` is `false`.
-
-The function handles S3 pagination internally and returns a row per object or prefix. Use SQL `LIMIT` to cap the result set shown to the user.
-
-**Example output**
-
-| path | bucket | key | name | parent | size | last_modified | etag | type |
-|------|--------|-----|------|--------|------|---------------|------|------|
-| s3://mybucket/data.csv | mybucket | data.csv | data.csv |  | 128 | NULL | "csv-etag" | object |
-| s3://mybucket/data.jsonl | mybucket | data.jsonl | data.jsonl |  | 214 | NULL | "jsonl-etag" | object |
-| s3://mybucket/data.txt | mybucket | data.txt | data.txt |  | 176 | NULL | "txt-etag" | object |
-| s3://mybucket/data.xml | mybucket | data.xml | data.xml |  | 302 | NULL | "xml-etag" | object |
-
-## Load Parquet files
-
-```sql
-SELECT *
-FROM TABLE(
-    s3file.parquet.load(
-        path => 's3://mybucket/data.parquet'
-    )
-);
-```
-
-- `path` (required): exact S3 path or glob selecting Parquet files.
-- `split_size_mb` (optional, default connector value `32`): target split size in MiB for distributed reads.
-
-The file footer supplies the schema. Parquet supports internal compression such as Snappy, Gzip and Zstd.
-
-| Parquet field | Trino type |
-| --- | --- |
-| Boolean, signed integer, float, double, decimal | Corresponding SQL type, up to 38 decimal digits |
-| Unsigned integer (8, 16, 32, 64 bits) | `SMALLINT`, `INTEGER`, `BIGINT`, `DECIMAL(20,0)` respectively |
-| String, enum, UUID, JSON, float16 | `VARCHAR`, `VARCHAR`, `UUID`, `JSON`, `REAL` respectively |
-| Date, time, timestamp | `DATE`, `TIME`, `TIMESTAMP` (`WITH TIME ZONE` for UTC-adjusted timestamps) |
-| List or repeated primitive, map, struct | `ARRAY`, `MAP`, `ROW` with nested fields |
-| Unshredded variant (metadata and value) | `VARIANT` |
-| Binary, BSON, interval, geometry, geography | `VARBINARY` containing the encoded bytes |
-
-Unsupported fields such as shredded variants or decimals wider than 38 digits appear as `VARBINARY` during planning.
-Selecting one raises an error. Select supported columns explicitly or use `count(*)` to skip those fields.
-
-Workers read the projected columns and use filter statistics to skip row groups. An unfiltered `count(*)` uses footer metadata.
-Each row group belongs to the split containing its start.
-
 ## Load JSON files
 
 ```sql
@@ -129,6 +55,38 @@ Fields are inferred from the first `schema_sample_rows` JSON objects: booleans m
 | 3 | Jacky | Jacquard | 44 | active | null |
 | 4 | Jean-René | Calot | 47 | active | null |
 | 5 | Georges | Préjean | 67 | inactive | Moïse |
+
+## Load Parquet files
+
+```sql
+SELECT *
+FROM TABLE(
+    s3file.parquet.load(
+        path => 's3://mybucket/data.parquet'
+    )
+);
+```
+
+- `path` (required): exact S3 path or glob selecting Parquet files.
+- `split_size_mb` (optional, default connector value `32`): target split size in MiB for distributed reads.
+
+The file footer supplies the schema. Parquet supports internal compression such as Snappy, Gzip and Zstd.
+
+| Parquet field | Trino type |
+| --- | --- |
+| Boolean, signed integer, float, double, decimal | Corresponding SQL type, up to 38 decimal digits |
+| Unsigned integer (8, 16, 32, 64 bits) | `SMALLINT`, `INTEGER`, `BIGINT`, `DECIMAL(20,0)` respectively |
+| String, enum, UUID, JSON, float16 | `VARCHAR`, `VARCHAR`, `UUID`, `JSON`, `REAL` respectively |
+| Date, time, timestamp | `DATE`, `TIME`, `TIMESTAMP` (`WITH TIME ZONE` for UTC-adjusted timestamps) |
+| List or repeated primitive, map, struct | `ARRAY`, `MAP`, `ROW` with nested fields |
+| Unshredded variant (metadata and value) | `VARIANT` |
+| Binary, BSON, interval, geometry, geography | `VARBINARY` containing the encoded bytes |
+
+Unsupported fields such as shredded variants or decimals wider than 38 digits appear as `VARBINARY` during planning.
+Selecting one raises an error. Select supported columns explicitly or use `count(*)` to skip those fields.
+
+Workers read the projected columns and use filter statistics to skip row groups. An unfiltered `count(*)` uses footer metadata.
+Each row group belongs to the split containing its start.
 
 ## Load XML files
 
@@ -298,6 +256,48 @@ id=5 firstname=Georges lastname=Préjean nickname=Moïse age=67 status=inactive
 | 3 | Jacky | JACQUARD | 44 | null | active |
 | 4 | Jean-René | CALOT | 47 | null | active |
 | 5 | Georges | PRÉJEAN | 67 | Moïse | inactive |
+
+## List S3 buckets
+
+```sql
+SELECT *
+FROM TABLE(s3file.list.buckets())
+```
+
+The function returns buckets visible to the configured S3 credentials. `creation_date` may be `NULL` for some S3-compatible backends.
+
+**Example output**
+
+| path | bucket | creation_date |
+|------|--------|---------------|
+| s3://mybucket | mybucket | NULL |
+
+## List S3 objects
+
+```sql
+SELECT *
+FROM TABLE(
+    s3file.list.objects(
+        bucket => 'mybucket'
+    )
+);
+```
+
+- `bucket` (required): bucket to inspect.
+- `prefix` (optional, default `''`): key prefix to inspect inside the bucket.
+- `recursive_listing` (optional, default `'true'`): list all objects under the prefix when enabled.
+- `include_prefixes` (optional, default `'false'`): include common prefixes as rows when `recursive_listing` is `false`.
+
+The function handles S3 pagination internally and returns a row per object or prefix. Use SQL `LIMIT` to cap the result set shown to the user.
+
+**Example output**
+
+| path | bucket | key | name | parent | size | last_modified | etag | type |
+|------|--------|-----|------|--------|------|---------------|------|------|
+| s3://mybucket/data.csv | mybucket | data.csv | data.csv |  | 128 | NULL | "csv-etag" | object |
+| s3://mybucket/data.jsonl | mybucket | data.jsonl | data.jsonl |  | 214 | NULL | "jsonl-etag" | object |
+| s3://mybucket/data.txt | mybucket | data.txt | data.txt |  | 176 | NULL | "txt-etag" | object |
+| s3://mybucket/data.xml | mybucket | data.xml | data.xml |  | 302 | NULL | "xml-etag" | object |
 
 ## Declare an explicit schema
 
