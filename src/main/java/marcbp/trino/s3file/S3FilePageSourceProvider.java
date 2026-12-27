@@ -15,6 +15,7 @@ import marcbp.trino.s3file.json.JsonTableFunction;
 import marcbp.trino.s3file.list.BucketsTableFunction;
 import marcbp.trino.s3file.list.ListingSplit;
 import marcbp.trino.s3file.list.ObjectsTableFunction;
+import marcbp.trino.s3file.parquet.ParquetTableFunction;
 import marcbp.trino.s3file.txt.TextTableFunction;
 import marcbp.trino.s3file.xml.XmlTableFunction;
 
@@ -27,6 +28,7 @@ final class S3FilePageSourceProvider implements ConnectorPageSourceProvider {
     private final JsonTableFunction jsonTableFunction;
     private final ObjectsTableFunction objectsTableFunction;
     private final BucketsTableFunction bucketsTableFunction;
+    private final ParquetTableFunction parquetTableFunction;
     private final XmlTableFunction xmlTableFunction;
 
     S3FilePageSourceProvider(
@@ -35,7 +37,9 @@ final class S3FilePageSourceProvider implements ConnectorPageSourceProvider {
             JsonTableFunction jsonTableFunction,
             ObjectsTableFunction objectsTableFunction,
             BucketsTableFunction bucketsTableFunction,
-            XmlTableFunction xmlTableFunction) {
+            XmlTableFunction xmlTableFunction,
+            ParquetTableFunction parquetTableFunction) {
+        this.parquetTableFunction = parquetTableFunction;
         this.csvTableFunction = csvTableFunction;
         this.textTableFunction = textTableFunction;
         this.jsonTableFunction = jsonTableFunction;
@@ -68,6 +72,8 @@ final class S3FilePageSourceProvider implements ConnectorPageSourceProvider {
                     objectsTableFunction.createPageSource(session, objectsHandle, requireListingSplit(split), projectedColumns);
             case BucketsTableFunction.Handle bucketsHandle ->
                     bucketsTableFunction.createPageSource(session, bucketsHandle, requireListingSplit(split), projectedColumns);
+            case ParquetTableFunction.Handle parquet ->
+                    parquetTableFunction.createPageSource(session, parquet, requireFileSplit(split), projectedColumns);
             case XmlTableFunction.Handle xmlHandle ->
                     xmlTableFunction.createPageSource(session, xmlHandle, requireFileSplit(split), projectedColumns);
             default -> throw new IllegalArgumentException("Unexpected table handle type: " + table.getClass().getName());

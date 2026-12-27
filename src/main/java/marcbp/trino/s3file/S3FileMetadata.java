@@ -7,11 +7,14 @@ import io.trino.spi.connector.ConnectorSession;
 import io.trino.spi.connector.ConnectorTableHandle;
 import io.trino.spi.connector.ConnectorTableMetadata;
 import io.trino.spi.connector.ConnectorTableSchema;
+import io.trino.spi.connector.Constraint;
+import io.trino.spi.connector.ConstraintApplicationResult;
 import io.trino.spi.connector.SchemaTableName;
 import io.trino.spi.connector.TableFunctionApplicationResult;
 import io.trino.spi.function.table.ConnectorTableFunctionHandle;
 import io.trino.spi.statistics.TableStatistics;
 import marcbp.trino.s3file.file.RuntimeTableHandle;
+import marcbp.trino.s3file.parquet.ParquetTableFunction;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -33,6 +36,23 @@ final class S3FileMetadata implements ConnectorMetadata {
                 .map(columnHandle -> (ColumnHandle) columnHandle)
                 .toList();
         return Optional.of(new TableFunctionApplicationResult<>(handle, columnHandles));
+    }
+
+    @Override
+    public Optional<ConstraintApplicationResult<ConnectorTableHandle>> applyFilter(
+            ConnectorSession session, ConnectorTableHandle table, Constraint constraint) {
+        if (!(table instanceof ParquetTableFunction.Handle parquet)) {
+            return Optional.empty();
+        }
+        var filter = constraint.getSummary().transformKeys(column -> requireColumnHandle(column).getOrdinalPosition())
+                .filter((index, domain) -> index < parquet.dataCount());
+        var combined = parquet.predicate().intersect(filter);
+        if (combined.equals(parquet.predicate())) {
+            return Optional.empty();
+        }
+        // Statistics eliminate entire row groups. Trino still evaluates the filter on surviving rows.
+        return Optional.of(new ConstraintApplicationResult<>(parquet.withPredicate(combined), constraint.getSummary(),
+                constraint.getExpression(), false));
     }
 
     @Override

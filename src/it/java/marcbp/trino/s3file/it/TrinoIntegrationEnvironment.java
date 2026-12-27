@@ -132,6 +132,11 @@ final class TrinoIntegrationEnvironment implements AutoCloseable {
 
     void seedSampleData() throws Exception {
         createBucket(BUCKET);
+        for (String codec : List.of("snappy", "gzip", "zstd")) {
+            putParquet("parquet/" + codec + ".parquet", codec);
+        }
+        putParquet("mixed-parquet/a.parquet", "snappy");
+        putParquet("mixed-parquet/b.parquet", "groups");
         for (String separator : List.of("||", "\r\n")) {
             putObject("boundary/" + (separator.equals("||") ? "pipes" : "crlf") + ".txt",
                     "x".repeat(1024 * 1024 - 1) + separator + "tail" + separator);
@@ -360,6 +365,12 @@ final class TrinoIntegrationEnvironment implements AutoCloseable {
         }
         catch (BucketAlreadyOwnedByYouException | BucketAlreadyExistsException ignored) {
             // Reuse the bucket across repeated local runs.
+        }
+    }
+
+    private void putParquet(String key, String fixture) throws IOException {
+        try (var input = getClass().getResourceAsStream("/parquet/" + fixture + ".parquet")) {
+            putObject(key, input.readAllBytes());
         }
     }
 

@@ -3,7 +3,7 @@
 [![Tests](https://github.com/marcbp/trino-s3file/actions/workflows/tests.yml/badge.svg)](https://github.com/marcbp/trino-s3file/actions/workflows/tests.yml)
 [![Trino 484](https://img.shields.io/badge/Trino-484-DD00A1)](https://trino.io/docs/484/)
 
-A Trino connector for ad-hoc exploration, validation, or lightweight ingestion of JSON/CSV/TXT/XML S3 object files:
+A Trino connector for ad-hoc exploration, validation, or lightweight ingestion of JSON, CSV, TXT, XML and Parquet files on S3:
 
 - **Schema on read**: infer columns or explicitly declare their names and SQL types.
 - **Parameterized table functions**: pass parsing tweaks per query without redeploying.
@@ -57,6 +57,27 @@ The function handles S3 pagination internally and returns a row per object or pr
 | s3://mybucket/data.jsonl | mybucket | data.jsonl | data.jsonl |  | 214 | NULL | "jsonl-etag" | object |
 | s3://mybucket/data.txt | mybucket | data.txt | data.txt |  | 176 | NULL | "txt-etag" | object |
 | s3://mybucket/data.xml | mybucket | data.xml | data.xml |  | 302 | NULL | "xml-etag" | object |
+
+## Load Parquet files
+
+```sql
+SELECT *
+FROM TABLE(
+    s3file.parquet.load(
+        path => 's3://mybucket/data.parquet'
+    )
+);
+```
+
+- `path` (required): exact S3 path or glob selecting Parquet files.
+- `split_size_mb` (optional, default connector value `32`): target split size in MiB for distributed reads.
+
+The connector reads the schema from the file footer.
+Supported fields include booleans, signed integers, floating-point values, decimals, strings, binary data, dates and timestamps.
+Nested and repeated fields are unsupported. Use internal Parquet compression such as Snappy, Gzip or Zstd.
+
+Workers read the projected columns and use filter statistics to skip row groups. An unfiltered `count(*)` uses footer metadata.
+Each row group belongs to the split containing its start.
 
 ## Load JSON files
 
@@ -321,14 +342,15 @@ FROM TABLE(s3file.json.load(path => 's3://mybucket/events/{,**/}*.jsonl'));
 - `*` and `?` match within one path segment; `**` crosses `/`. Use `events/{,**/}*.jsonl` to include both direct children and subfolders; `events/**/*.jsonl` requires a subfolder. Classes (`[a-z]`), alternatives (`{csv,txt}`), and backslash escapes are supported; nested alternatives are not. Keys are matched verbatim, preserving consecutive `/`.
 - Set `glob => false` (default `true`) to read one exact S3 key, preserving special characters and backslashes without escaping.
 - `$path` contains the source S3 path. Rename it with `path_column => 'source_file'` or disable it with `path_column => ''`.
-- Without an explicit schema, one schema is inferred from the first usable file in key order, skipping empty files, then applied to all files without merging. Missing JSON/XML fields become NULL. Incompatible rows follow `on_error`.
+- For text formats without an explicit schema, one schema is inferred from the first usable file in key order, skipping empty files, then applied to all files without merging. Missing JSON/XML fields become NULL. Incompatible rows follow `on_error`.
+- For Parquet, the first file supplies the schema. All matching files must have the same column names, order and mapped SQL types.
 - Selection defaults to at most 10,000 files, configurable with the catalog property `s3.max-glob-files`; no matches fail the query. Each file retains its own splits, with one split per file for XML and multiline CSV.
 
 The listing is not transactional: concurrent additions or deletions can affect the selection, and changes to selected objects can fail the query.
 
 ## Compressed files
 
-All `load` functions support `compression => 'auto'` (default), `'none'`, or an explicit codec:
+Text formats (CSV, JSON, TXT and XML) support `compression => 'auto'` (default), `'none'`, or an explicit codec:
 
 | Codec | Extensions |
 |---|---|

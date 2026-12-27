@@ -24,6 +24,7 @@ import marcbp.trino.s3file.list.ListingSplit;
 import marcbp.trino.s3file.list.ObjectsTableFunction;
 import marcbp.trino.s3file.s3.S3ClientBuilder;
 import marcbp.trino.s3file.s3.S3ClientConfig;
+import marcbp.trino.s3file.parquet.ParquetTableFunction;
 import marcbp.trino.s3file.txt.TextTableFunction;
 import marcbp.trino.s3file.xml.XmlTableFunction;
 
@@ -44,6 +45,7 @@ public final class S3FileConnector implements Connector {
     private final JsonTableFunction jsonTableFunction;
     private final ObjectsTableFunction objectsTableFunction;
     private final BucketsTableFunction bucketsTableFunction;
+    private final ParquetTableFunction parquetTableFunction;
     private final XmlTableFunction xmlTableFunction;
     private final ConnectorMetadata metadata;
     private final ConnectorSplitManager splitManager;
@@ -60,10 +62,11 @@ public final class S3FileConnector implements Connector {
         this.jsonTableFunction = new JsonTableFunction(s3ClientBuilder, clientConfig.splitSizeBytes(), clientConfig.pageSettings());
         this.objectsTableFunction = new ObjectsTableFunction(s3ClientBuilder, clientConfig.pageSettings());
         this.bucketsTableFunction = new BucketsTableFunction(s3ClientBuilder, clientConfig.pageSettings());
+        this.parquetTableFunction = new ParquetTableFunction(s3ClientBuilder, clientConfig.splitSizeBytes(), clientConfig.pageSettings());
         this.xmlTableFunction = new XmlTableFunction(s3ClientBuilder, clientConfig.pageSettings());
         this.metadata = new S3FileMetadata();
         this.splitManager = new InlineSplitManager();
-        this.pageSourceProvider = new S3FilePageSourceProvider(csvTableFunction, textTableFunction, jsonTableFunction, objectsTableFunction, bucketsTableFunction, xmlTableFunction);
+        this.pageSourceProvider = new S3FilePageSourceProvider(csvTableFunction, textTableFunction, jsonTableFunction, objectsTableFunction, bucketsTableFunction, xmlTableFunction, parquetTableFunction);
     }
 
     @Override
@@ -78,7 +81,7 @@ public final class S3FileConnector implements Connector {
 
     @Override
     public Set<ConnectorTableFunction> getTableFunctions() {
-        return Set.of(csvTableFunction, textTableFunction, jsonTableFunction, objectsTableFunction, bucketsTableFunction, xmlTableFunction);
+        return Set.of(csvTableFunction, textTableFunction, jsonTableFunction, objectsTableFunction, bucketsTableFunction, xmlTableFunction, parquetTableFunction);
     }
 
     @Override
@@ -118,6 +121,7 @@ public final class S3FileConnector implements Connector {
 
         private ConnectorSplitSource getSplitsForHandle(Object handle) {
             return switch (handle) {
+                case ParquetTableFunction.Handle parquet -> new FixedSplitSource(parquet.splits());
                 case BaseTextFileHandle fileHandle -> fixedFileSplits(fileHandle.createSplits(),
                         fileHandle.format(), fileHandle.selection().objects().size());
                 case ObjectsTableFunction.Handle objectsHandle -> {

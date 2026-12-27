@@ -67,6 +67,28 @@ class ReadmeExamplesIT {
     }
 
     @Test
+    void parquetRejectsInconsistentSchemasAndPathCollisions() {
+        var mismatch = assertThrows(AssertionError.class, () -> environment.query("""
+                SELECT count(*) FROM TABLE(s3file.parquet.load(path => 's3://mybucket/mixed-parquet/*.parquet'))
+                """));
+        assertTrue(mismatch.getMessage().contains("Inconsistent Parquet schema"), mismatch.getMessage());
+        var collision = assertThrows(AssertionError.class, () -> environment.query("""
+                SELECT * FROM TABLE(s3file.parquet.load(path => 's3://mybucket/parquet/snappy.parquet', path_column => 'ID'))
+                """));
+        assertTrue(collision.getMessage().contains("Duplicate Parquet column"), collision.getMessage());
+    }
+
+    @Test
+    void parquetProjectsTypedColumnsAndCountsRowsAcrossCodecs() throws Exception {
+        String from = " FROM TABLE(s3file.parquet.load(path => 's3://mybucket/parquet/*.parquet', path_column => 'source'))";
+        assertEquals(List.of(List.of("9")), environment.query("SELECT count(*)" + from));
+        assertEquals(List.of(List.of("3", "6", "18")), environment.query(
+                "SELECT count(DISTINCT source), count(*) - count(label), sum(id)" + from));
+        assertEquals(List.of(List.of("été", "12.50", "2026-01-02", "2026-01-02 12:34:56.000000")),
+                environment.query("SELECT DISTINCT label, amount, day_col, CAST(ts AS VARCHAR)" + from + " WHERE id = 1"));
+    }
+
+    @Test
     void capturePreservesTheEntireMultilineCsvRecord() throws Exception {
         assertEquals(List.of(List.of("1;\"hello\nfrom two physical lines\"")), environment.query("""
                 SELECT json_extract_scalar(_errors, '$.raw')
