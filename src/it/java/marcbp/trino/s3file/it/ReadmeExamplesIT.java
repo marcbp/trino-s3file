@@ -150,6 +150,10 @@ class ReadmeExamplesIT {
     void csvAutoDetectsTheDelimiterWithAndWithoutDeclaredColumns() throws Exception {
         String from = " FROM TABLE(s3file.csv.load(path => 's3://mybucket/auto/pipe.csv', delimiter => 'auto'";
         assertEquals(List.of(List.of("Alice")), environment.query("SELECT name" + from + "))"));
+        assertEquals(List.of(List.of("0")), environment.query("""
+                SELECT count(*) FROM TABLE(s3file.csv.load(path => 's3://mybucket/schema/00-empty.jsonl',
+                        columns => DESCRIPTOR(id BIGINT), delimiter => 'auto'))
+                """));
         assertEquals(List.of(List.of("2")), environment.query("SELECT id + 1" + from
                 + ", columns => DESCRIPTOR(id BIGINT, name VARCHAR)))"));
     }

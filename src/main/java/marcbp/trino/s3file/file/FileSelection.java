@@ -83,6 +83,11 @@ public record FileSelection(
 
     /** Infer once, from the first usable object. Readers never merge or re-infer schemas. */
     public <T> T infer(S3ClientBuilder.SessionClient client, Charset charset, SchemaReader<T> inference) throws IOException {
+        return inferOptional(client, charset, inference).orElseThrow(() ->
+                new TrinoException(INVALID_FUNCTION_ARGUMENT, "Cannot infer a schema: no usable records in the selected objects"));
+    }
+
+    public <T> Optional<T> inferOptional(S3ClientBuilder.SessionClient client, Charset charset, SchemaReader<T> inference) throws IOException {
         for (S3ObjectRef object : objects) {
             if (object.size() == 0 && object.compression() == Compression.NONE) {
                 continue;
@@ -91,11 +96,11 @@ public record FileSelection(
                     BufferedReader reader = new BufferedReader(new InputStreamReader(input, charset))) {
                 T schema = inference.read(reader, object);
                 if (schema != null) {
-                    return schema;
+                    return Optional.of(schema);
                 }
             }
         }
-        throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "Cannot infer a schema: no usable records in the selected objects");
+        return Optional.empty();
     }
 
     @FunctionalInterface

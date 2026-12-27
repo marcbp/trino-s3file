@@ -129,15 +129,19 @@ public final class CsvTableFunction extends AbstractConnectorTableFunction {
         var scan = new ScanSettings(splitSizeBytes, pageSettings, charset.name(), mode);
         try (var s3 = s3ClientBuilder.forSession(session)) {
             var selection = FileSelection.resolve(s3, s3Path, arguments);
-            if (!auto && !declared.names().isEmpty()) {
+            if (!declared.names().isEmpty()) {
+                char separator = auto
+                        ? selection.inferOptional(s3, charset, (reader, object) -> CsvFormatSupport.detectDelimiter(reader)).orElse(';')
+                        : delimiter.charAt(0);
                 return new Handle(selection, scan, new CsvSchema(declared.names(), declared.types()),
-                        new CsvOptions(delimiter.charAt(0), header, multiline)).analysis();
+                        new CsvOptions(separator, header, multiline)).analysis();
             }
             return selection.infer(s3, charset, (reader, object) -> {
-                char separator = auto ? CsvFormatSupport.detectDelimiter(reader) : delimiter.charAt(0);
-                var names = declared.names().isEmpty()
-                        ? CsvFormatSupport.inferColumnNames(reader, object.path(), separator, header, multiline)
-                        : declared.names();
+                Character separator = auto ? CsvFormatSupport.detectDelimiter(reader) : Character.valueOf(delimiter.charAt(0));
+                if (separator == null) {
+                    return null;
+                }
+                var names = CsvFormatSupport.inferColumnNames(reader, object.path(), separator, header, multiline);
                 if (names == null) {
                     return null;
                 }

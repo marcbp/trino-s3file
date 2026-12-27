@@ -18,7 +18,7 @@ import static java.util.Objects.requireNonNull;
 public final class CsvFormatSupport {
     private CsvFormatSupport() {}
 
-    static char detectDelimiter(BufferedReader reader) throws IOException {
+    static Character detectDelimiter(BufferedReader reader) throws IOException {
         // Bound read-ahead even for unterminated quoted records. Reuse this stream for schema inference.
         int limit = 64 * 1024;
         reader.mark(limit + 1);
@@ -27,6 +27,9 @@ public final class CsvFormatSupport {
         boolean quoted = false;
         for (int i = 0; i < limit; i++) {
             int c = reader.read();
+            if (c == -1 && i == 0) {
+                return null;
+            }
             if (c == -1 || (!quoted && (c == '\n' || c == '\r'))) {
                 break;
             }
