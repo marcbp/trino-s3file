@@ -3,12 +3,17 @@ package marcbp.trino.s3file.parquet;
 import io.trino.spi.connector.ConnectorSession;
 import io.trino.spi.predicate.Domain;
 import io.trino.spi.predicate.TupleDomain;
+import io.trino.spi.type.ArrayType;
+import io.trino.spi.type.TypeManager;
+import io.trino.spi.type.VarbinaryType;
+import io.trino.spi.type.VarcharType;
 import marcbp.trino.s3file.S3FileColumnHandle;
 import marcbp.trino.s3file.file.Compression;
 import marcbp.trino.s3file.file.PageSettings;
 import marcbp.trino.s3file.file.S3ObjectRef;
 import marcbp.trino.s3file.file.SplitPlanner;
 import marcbp.trino.s3file.s3.S3ClientBuilder;
+import org.apache.parquet.schema.MessageTypeParser;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
@@ -24,6 +29,24 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 class ParquetTableFunctionTest {
+    @Test
+    void infersLegacyAnnotationsAndRepeatedFields() {
+        var schema = MessageTypeParser.parseMessageType("""
+                message legacy {
+                    optional binary category (ENUM);
+                    optional binary document (BSON);
+                    optional fixed_len_byte_array(12) duration (INTERVAL);
+                    repeated int64 numbers;
+                    optional group names (LIST) {
+                        repeated binary name (UTF8);
+                    }
+                }
+                """);
+        var types = new ParquetTypes(mock(TypeManager.class));
+        assertEquals(List.of(VarcharType.VARCHAR, VarbinaryType.VARBINARY, VarbinaryType.VARBINARY,
+                new ArrayType(BIGINT), new ArrayType(VarcharType.VARCHAR)), types.outputTypes(schema));
+    }
+
     @Test
     void splitsOwnWholeRowGroupsAndFilterUsingFooterStatistics() throws IOException {
         // DuckDB range(4096), columns i and i + 100, two 2048-row groups.
@@ -42,7 +65,7 @@ class ParquetTableFunctionTest {
                     int end = Math.toIntExact(call.<Long>getArgument(2));
                     return new ByteArrayInputStream(file, start, end - start);
                 });
-        var function = new ParquetTableFunction(clients, 8192, PageSettings.DEFAULT);
+        var function = new ParquetTableFunction(mock(TypeManager.class), clients, 8192, PageSettings.DEFAULT);
         var splits = SplitPlanner.planSplits(object, 8192);
         var handle = new ParquetTableFunction.Handle(List.of("id", "value"), List.of(BIGINT, BIGINT), 2,
                 TupleDomain.all(), splits);

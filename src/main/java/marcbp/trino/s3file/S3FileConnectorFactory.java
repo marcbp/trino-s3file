@@ -15,6 +15,6 @@ public final class S3FileConnectorFactory implements ConnectorFactory {
 
     @Override
     public Connector create(String catalogName, Map<String, String> config, ConnectorContext context) {
-        return new S3FileConnector(S3ClientConfig.from(config));
+        return new S3FileConnector(S3ClientConfig.from(config), context.getTypeManager());
     }
 }

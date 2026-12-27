@@ -15,6 +15,7 @@ import io.trino.spi.block.Block;
 import io.trino.spi.block.RunLengthEncodedBlock;
 import io.trino.spi.connector.ConnectorPageSource;
 import io.trino.spi.connector.SourcePage;
+import io.trino.spi.type.Type;
 import marcbp.trino.s3file.S3FileColumnHandle;
 import marcbp.trino.s3file.file.FileSplit;
 import marcbp.trino.s3file.s3.S3ClientBuilder;
@@ -38,12 +39,15 @@ final class ParquetPageSource implements ConnectorPageSource {
     private final ParquetTableFunction.DataSource source;
     private final AggregatedMemoryContext memory = AggregatedMemoryContext.newSimpleAggregatedMemoryContext();
     private final ParquetReader reader;
+    private final List<Type> outputTypes = new ArrayList<>();
+    private final List<Type> readerTypes = new ArrayList<>();
+    private final boolean direct;
     private final int pathIndex;
     private final Slice path;
     private boolean finished;
 
     ParquetPageSource(S3ClientBuilder.SessionClient client, ParquetTableFunction.Handle handle,
-            FileSplit split, List<S3FileColumnHandle> requested, ParquetReaderOptions options) throws IOException {
+            FileSplit split, List<S3FileColumnHandle> requested, ParquetReaderOptions options, ParquetTypes types) throws IOException {
         this.client = client;
         source = new ParquetTableFunction.DataSource(client, split.object(), options);
         var metadata = MetadataReader.readFooter(source, Optional.empty());
@@ -51,7 +55,7 @@ final class ParquetPageSource implements ConnectorPageSource {
         var schema = file.getSchema();
         int count = handle.dataCount();
         if (!schema.getFields().stream().map(org.apache.parquet.schema.Type::getName).toList().equals(handle.columnNames().subList(0, count))
-                || !ParquetTableFunction.types(schema).equals(handle.resolveColumnTypes().subList(0, count))) {
+                || !types.outputTypes(schema).equals(handle.resolveColumnTypes().subList(0, count))) {
             throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "Inconsistent Parquet schema in " + source.getId());
         }
 
@@ -74,9 +78,15 @@ final class ParquetPageSource implements ConnectorPageSource {
         var columns = new ArrayList<Column>();
         for (var field : fields) {
             var type = handle.resolveColumnTypes().get(schema.getFieldIndex(field.getName()));
-            columns.add(new Column(field.getName(), ParquetTypeUtils.constructField(type, columnIO.getChild(field.getName())).orElseThrow()));
+            var readerType = types.readerType(field);
+            readerTypes.add(readerType);
+            outputTypes.add(type);
+            columns.add(new Column(field.getName(), ParquetTypeUtils.constructField(readerType, columnIO.getChild(field.getName())).orElseThrow()));
         }
-        var domain = handle.predicate().transformKeys(index -> descriptors.get(List.of(schema.getFieldName(index))));
+        direct = path == null && readerTypes.equals(outputTypes);
+        // Only compare statistics whose physical ordering agrees with the SQL domain.
+        var domain = handle.predicate().filter((index, ignored) -> ParquetTypes.canPrune(schema.getType(index)))
+                .transformKeys(index -> descriptors.get(List.of(schema.getFieldName(index))));
         var predicate = PredicateUtils.buildPredicate(projection, domain, descriptors, DateTimeZone.UTC);
         var groups = PredicateUtils.getFilteredRowGroups(split.startOffset(), split.primaryLength(), source, metadata,
                 List.of(domain), List.of(predicate), descriptors, DateTimeZone.UTC, DOMAIN_COMPACTION_THRESHOLD, options);
@@ -97,12 +107,18 @@ final class ParquetPageSource implements ConnectorPageSource {
                 close();
                 return null;
             }
-            if (path == null) {
+            if (direct) {
                 return page;
             }
-            Block[] blocks = new Block[page.getChannelCount() + 1];
+            Block[] blocks = new Block[page.getChannelCount() + (path == null ? 0 : 1)];
             for (int i = 0, channel = 0; i < blocks.length; i++) {
-                blocks[i] = i == pathIndex ? RunLengthEncodedBlock.create(VARCHAR, path, page.getPositionCount()) : page.getBlock(channel++);
+                if (i == pathIndex) {
+                    blocks[i] = RunLengthEncodedBlock.create(VARCHAR, path, page.getPositionCount());
+                }
+                else {
+                    blocks[i] = ParquetConversions.convert(page.getBlock(channel), readerTypes.get(channel), outputTypes.get(channel));
+                    channel++;
+                }
             }
             return SourcePage.create(new Page(page.getPositionCount(), blocks));
         }

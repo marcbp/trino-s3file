@@ -135,6 +135,9 @@ final class TrinoIntegrationEnvironment implements AutoCloseable {
         for (String codec : List.of("snappy", "gzip", "zstd")) {
             putParquet("parquet/" + codec + ".parquet", codec);
         }
+        for (String fixture : List.of("types", "variant", "shredded", "precision")) {
+            putParquet("typed-parquet/" + fixture + ".parquet", fixture);
+        }
         putParquet("mixed-parquet/a.parquet", "snappy");
         putParquet("mixed-parquet/b.parquet", "groups");
         for (String separator : List.of("||", "\r\n")) {

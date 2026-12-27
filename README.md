@@ -72,9 +72,20 @@ FROM TABLE(
 - `path` (required): exact S3 path or glob selecting Parquet files.
 - `split_size_mb` (optional, default connector value `32`): target split size in MiB for distributed reads.
 
-The connector reads the schema from the file footer.
-Supported fields include booleans, signed integers, floating-point values, decimals, strings, binary data, dates and timestamps.
-Nested and repeated fields are unsupported. Use internal Parquet compression such as Snappy, Gzip or Zstd.
+The file footer supplies the schema. Parquet supports internal compression such as Snappy, Gzip and Zstd.
+
+| Parquet field | Trino type |
+| --- | --- |
+| Boolean, signed integer, float, double, decimal | Corresponding SQL type, up to 38 decimal digits |
+| Unsigned integer (8, 16, 32, 64 bits) | `SMALLINT`, `INTEGER`, `BIGINT`, `DECIMAL(20,0)` respectively |
+| String, enum, UUID, JSON, float16 | `VARCHAR`, `VARCHAR`, `UUID`, `JSON`, `REAL` respectively |
+| Date, time, timestamp | `DATE`, `TIME`, `TIMESTAMP` (`WITH TIME ZONE` for UTC-adjusted timestamps) |
+| List or repeated primitive, map, struct | `ARRAY`, `MAP`, `ROW` with nested fields |
+| Unshredded variant (metadata and value) | `VARIANT` |
+| Binary, BSON, interval, geometry, geography | `VARBINARY` containing the encoded bytes |
+
+Unsupported fields such as shredded variants or decimals wider than 38 digits appear as `VARBINARY` during planning.
+Selecting one raises an error. Select supported columns explicitly or use `count(*)` to skip those fields.
 
 Workers read the projected columns and use filter statistics to skip row groups. An unfiltered `count(*)` uses footer metadata.
 Each row group belongs to the split containing its start.
