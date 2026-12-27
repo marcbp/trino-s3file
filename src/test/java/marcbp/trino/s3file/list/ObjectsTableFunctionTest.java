@@ -56,8 +56,7 @@ class ObjectsTableFunctionTest {
     @Test
     void analyzeBuildsObjectListingDescriptor() {
         Map<String, Argument> arguments = Map.of(
-                "BUCKET", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice(BUCKET)),
-                "PREFIX", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice(PREFIX)),
+                "PATH", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice("s3://" + BUCKET + "/" + PREFIX)),
                 "RECURSIVE_LISTING", new ScalarArgument(BooleanType.BOOLEAN, false),
                 "INCLUDE_PREFIXES", new ScalarArgument(BooleanType.BOOLEAN, true)
         );
@@ -83,8 +82,7 @@ class ObjectsTableFunctionTest {
         assertEquals(expectedDescriptor, analysis.getReturnedType().orElseThrow());
 
         ObjectsTableFunction.Handle handle = (ObjectsTableFunction.Handle) analysis.getHandle();
-        assertEquals(BUCKET, handle.bucket());
-        assertEquals(PREFIX, handle.prefix());
+        assertEquals("s3://bucket/data/", handle.path());
         assertFalse(handle.recursive());
         assertTrue(handle.includePrefixes());
         assertEquals(List.of("path", "bucket", "key", "name", "parent", "size", "last_modified", "etag", "type"), handle.columnNames());
@@ -117,8 +115,7 @@ class ObjectsTableFunctionTest {
                 mock(ConnectorSession.class),
                 new ConnectorTransactionHandle() {},
                 Map.of(
-                        "BUCKET", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice(BUCKET)),
-                        "PREFIX", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice(PREFIX)),
+                        "PATH", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice("s3://" + BUCKET + "/" + PREFIX)),
                         "RECURSIVE_LISTING", new ScalarArgument(BooleanType.BOOLEAN, false),
                         "INCLUDE_PREFIXES", new ScalarArgument(BooleanType.BOOLEAN, true)
                 ),
@@ -169,7 +166,7 @@ class ObjectsTableFunctionTest {
                         "bucket", "last.txt", 12, Optional.empty(), Optional.empty())),
                         List.of(), Optional.empty()));
         ConnectorPageSource source = function.createPageSource(mock(ConnectorSession.class),
-                new ObjectsTableFunction.Handle("bucket", "", true, false), ListingSplit.INSTANCE,
+                new ObjectsTableFunction.Handle("s3://bucket", true, true, false), ListingSplit.INSTANCE,
                 List.of(new S3FileColumnHandle("key", 2)));
 
         SourcePage page = nextPage(source);

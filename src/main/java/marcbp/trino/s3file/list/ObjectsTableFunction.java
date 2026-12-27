@@ -1,10 +1,7 @@
 package marcbp.trino.s3file.list;
 
-import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import io.airlift.log.Logger;
-import io.airlift.slice.Slices;
 import io.trino.spi.TrinoException;
 import io.trino.spi.connector.ConnectorAccessControl;
 import io.trino.spi.connector.ConnectorPageSource;
@@ -27,6 +24,8 @@ import marcbp.trino.s3file.S3FileColumnHandle;
 import marcbp.trino.s3file.file.PageSettings;
 import marcbp.trino.s3file.file.RuntimeTableHandle;
 import marcbp.trino.s3file.s3.S3ClientBuilder;
+import marcbp.trino.s3file.s3.S3Glob;
+import marcbp.trino.s3file.s3.S3UriUtils;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -35,8 +34,9 @@ import java.util.Map;
 import static io.trino.spi.StandardErrorCode.INVALID_FUNCTION_ARGUMENT;
 import static java.util.Objects.requireNonNull;
 import static marcbp.trino.s3file.util.TableFunctionArguments.optionalBoolean;
-import static marcbp.trino.s3file.util.TableFunctionArguments.optionalString;
-import static marcbp.trino.s3file.util.TableFunctionArguments.requireString;
+import static marcbp.trino.s3file.util.TableFunctionArguments.globEnabled;
+import static marcbp.trino.s3file.util.TableFunctionArguments.pathArgumentSpecification;
+import static marcbp.trino.s3file.util.TableFunctionArguments.requirePath;
 
 /**
  * Table function that lists objects and common prefixes from an S3 bucket or prefix.
@@ -44,8 +44,6 @@ import static marcbp.trino.s3file.util.TableFunctionArguments.requireString;
 public final class ObjectsTableFunction extends AbstractConnectorTableFunction {
     public static final String CANONICAL_SCHEMA = "list";
     public static final String CANONICAL_NAME = "objects";
-    private static final String BUCKET_ARGUMENT = "BUCKET";
-    private static final String PREFIX_ARGUMENT = "PREFIX";
     private static final String RECURSIVE_ARGUMENT = "RECURSIVE_LISTING";
     private static final String INCLUDE_PREFIXES_ARGUMENT = "INCLUDE_PREFIXES";
     private static final List<String> COLUMN_NAMES = List.of(
@@ -71,7 +69,6 @@ public final class ObjectsTableFunction extends AbstractConnectorTableFunction {
 
     private final S3ClientBuilder s3ClientBuilder;
     private final PageSettings pageSettings;
-    private final Logger logger = Logger.get(ObjectsTableFunction.class);
 
     public ObjectsTableFunction(S3ClientBuilder s3ClientBuilder) {
         this(s3ClientBuilder, PageSettings.DEFAULT);
@@ -82,15 +79,8 @@ public final class ObjectsTableFunction extends AbstractConnectorTableFunction {
                 CANONICAL_SCHEMA,
                 CANONICAL_NAME,
                 List.of(
-                        ScalarArgumentSpecification.builder()
-                                .name(BUCKET_ARGUMENT)
-                                .type(VarcharType.VARCHAR)
-                                .build(),
-                        ScalarArgumentSpecification.builder()
-                                .name(PREFIX_ARGUMENT)
-                                .type(VarcharType.VARCHAR)
-                                .defaultValue(Slices.utf8Slice(""))
-                                .build(),
+                        pathArgumentSpecification(),
+                        ScalarArgumentSpecification.builder().name("GLOB").type(BooleanType.BOOLEAN).defaultValue(true).build(),
                         ScalarArgumentSpecification.builder()
                                 .name(RECURSIVE_ARGUMENT)
                                 .type(BooleanType.BOOLEAN)
@@ -112,37 +102,37 @@ public final class ObjectsTableFunction extends AbstractConnectorTableFunction {
                                          ConnectorTransactionHandle transactionHandle,
                                          Map<String, Argument> arguments,
                                          ConnectorAccessControl accessControl) {
-        String bucket = requireBucket(arguments, BUCKET_ARGUMENT);
-        String prefix = optionalPrefix(arguments, PREFIX_ARGUMENT, "");
+        String path = requirePath(arguments);
+        boolean glob = globEnabled(arguments);
+        selection(path, glob);
         boolean recursive = optionalBoolean(arguments, RECURSIVE_ARGUMENT, true);
         boolean includePrefixes = optionalBoolean(arguments, INCLUDE_PREFIXES_ARGUMENT, false);
-
-        logger.info("Analyzing list.objects for bucket %s and prefix %s (recursive=%s, includePrefixes=%s)", bucket, prefix, recursive, includePrefixes);
 
         Descriptor descriptor = Descriptor.descriptor(COLUMN_NAMES, COLUMN_TYPES);
         return TableFunctionAnalysis.builder()
                 .returnedType(descriptor)
-                .handle(new Handle(
-                        bucket,
-                        prefix,
-                        recursive,
-                        includePrefixes))
+                .handle(new Handle(path, glob, recursive, includePrefixes))
                 .build();
     }
 
     public ConnectorPageSource createPageSource(ConnectorSession session, Handle handle, ListingSplit split, List<S3FileColumnHandle> columns) {
+        var selection = selection(handle.path(), handle.glob());
         return new ListingPageSource(
                 session,
                 s3ClientBuilder,
                 (sessionClient, continuationToken) -> {
-                    S3ClientBuilder.ListObjectsPage page = sessionClient.listObjects(handle.bucket(), handle.prefix(), handle.recursive(), continuationToken);
+                    S3ClientBuilder.ListObjectsPage page = sessionClient.listObjects(selection.bucket(), selection.prefix(), handle.recursive(), continuationToken);
                     List<ListingRow> rows = new ArrayList<>(page.objects().size() + (handle.includePrefixes() ? page.prefixes().size() : 0));
                     for (S3ClientBuilder.ListedObject object : page.objects()) {
-                        rows.add(Row.object(object));
+                        if (!selection.isGlob() || selection.matches(object.key())) {
+                            rows.add(Row.object(object));
+                        }
                     }
                     if (handle.includePrefixes()) {
                         for (S3ClientBuilder.ListedPrefix prefix : page.prefixes()) {
-                            rows.add(Row.prefix(prefix));
+                            if (!selection.isGlob() || selection.matches(prefix.prefix())) {
+                                rows.add(Row.prefix(prefix));
+                            }
                         }
                     }
                     return new ListingPage(rows, page.nextContinuationToken());
@@ -152,66 +142,18 @@ public final class ObjectsTableFunction extends AbstractConnectorTableFunction {
                 pageSettings);
     }
 
-    private static String requireBucket(Map<String, Argument> arguments, String name) {
-        String value = requireString(arguments, name);
-        if (value.isBlank()) {
-            throw new TrinoException(INVALID_FUNCTION_ARGUMENT, name + " cannot be blank");
+    private static S3Glob selection(String path, boolean glob) {
+        try {
+            return S3Glob.parse(S3UriUtils.parsePrefix(path), glob);
         }
-        if (value.startsWith("s3://")) {
-            throw new TrinoException(INVALID_FUNCTION_ARGUMENT, name + " must not include an s3:// URI");
+        catch (IllegalArgumentException e) {
+            throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "Invalid listing path: " + path, e);
         }
-        return value;
     }
 
-    private static String optionalPrefix(Map<String, Argument> arguments, String name, String defaultValue) {
-        String value = optionalString(arguments, name, defaultValue);
-        if (value.startsWith("s3://")) {
-            throw new TrinoException(INVALID_FUNCTION_ARGUMENT, name + " must not include an s3:// URI");
-        }
-        if (value.startsWith("/")) {
-            throw new TrinoException(INVALID_FUNCTION_ARGUMENT, name + " must not start with /");
-        }
-        return value;
-    }
-
-    public static final class Handle implements RuntimeTableHandle {
-        private final String bucket;
-        private final String prefix;
-        private final boolean recursive;
-        private final boolean includePrefixes;
-
-        @JsonCreator
-        public Handle(
-                @JsonProperty("bucket") String bucket,
-                @JsonProperty("prefix") String prefix,
-                @JsonProperty("recursive") boolean recursive,
-                @JsonProperty("includePrefixes") boolean includePrefixes) {
-            this.bucket = requireNonNull(bucket, "bucket is null");
-            this.prefix = prefix == null ? "" : prefix;
-            this.recursive = recursive;
-            this.includePrefixes = includePrefixes;
-        }
-
-        @JsonProperty
-        public String bucket() {
-            return bucket;
-        }
-
-        @JsonProperty
-        public String prefix() {
-            return prefix;
-        }
-
-        @JsonProperty
-        public boolean recursive() {
-            return recursive;
-        }
-
-        @JsonProperty
-        public boolean includePrefixes() {
-            return includePrefixes;
-        }
-
+    public record Handle(@JsonProperty("path") String path, @JsonProperty("glob") boolean glob,
+                         @JsonProperty("recursive") boolean recursive,
+                         @JsonProperty("includePrefixes") boolean includePrefixes) implements RuntimeTableHandle {
         @JsonIgnore
         @Override
         public String runtimeTableName() {

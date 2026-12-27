@@ -122,7 +122,7 @@ public final class S3FileConnector implements Connector {
                 case BaseTextFileHandle fileHandle -> fixedFileSplits(fileHandle.createSplits(),
                         fileHandle.format(), fileHandle.selection().objects().size());
                 case ObjectsTableFunction.Handle objectsHandle -> {
-                    LOG.info("Providing 1 objects split for bucket %s and prefix %s", objectsHandle.bucket(), objectsHandle.prefix());
+                    LOG.info("Providing 1 objects split for %s", objectsHandle.path());
                     yield new FixedSplitSource(List.of(ListingSplit.INSTANCE));
                 }
                 case BucketsTableFunction.Handle ignored -> {

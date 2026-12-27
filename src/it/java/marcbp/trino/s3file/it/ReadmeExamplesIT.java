@@ -230,7 +230,7 @@ class ReadmeExamplesIT {
                 SELECT path, bucket, key, name, parent, size, etag, type
                 FROM TABLE(
                     s3file.list.objects(
-                        bucket => 'mybucket'
+                        path => 's3://mybucket'
                     )
                 )
                 ORDER BY key
@@ -449,14 +449,14 @@ class ReadmeExamplesIT {
                 List.of("listing/nested/", "prefix")), environment.query("""
                 SELECT key, type
                 FROM TABLE(s3file.list.objects(
-                    bucket => 'mybucket', prefix => 'listing/',
+                    path => 's3://mybucket/listing/',
                     recursive_listing => false, include_prefixes => true
                 ))
                 ORDER BY key
                 """));
         assertEquals(List.of(List.of("0")), environment.query("""
                 SELECT count(*) FROM TABLE(s3file.list.objects(
-                    bucket => 'mybucket', prefix => 'listing/missing/'
+                    path => 's3://mybucket/listing/missing/'
                 ))
                 """));
     }

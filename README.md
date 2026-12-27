@@ -278,13 +278,12 @@ The function returns buckets visible to the configured S3 credentials. `creation
 SELECT *
 FROM TABLE(
     s3file.list.objects(
-        bucket => 'mybucket'
+        path => 's3://mybucket'
     )
 );
 ```
 
-- `bucket` (required): bucket to inspect.
-- `prefix` (optional, default `''`): key prefix to inspect inside the bucket.
+- `path` (required): S3 bucket, key prefix or glob pattern. Set `glob => false` for a literal prefix.
 - `recursive_listing` (optional, default `true`): list all objects under the prefix when enabled.
 - `include_prefixes` (optional, default `false`): include common prefixes as rows when `recursive_listing` is `false`.
 

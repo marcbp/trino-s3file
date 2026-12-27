@@ -13,7 +13,10 @@ import static io.trino.spi.StandardErrorCode.INVALID_FUNCTION_ARGUMENT;
 /** JDK glob matching and literal prefixes for listing S3 keys. */
 public record S3Glob(String bucket, String prefix, PathMatcher matcher) {
     public static S3Glob parse(String path, boolean enabled) {
-        var location = S3UriUtils.parse(path);
+        return parse(S3UriUtils.parse(path), enabled);
+    }
+
+    public static S3Glob parse(S3UriUtils.S3Location location, boolean enabled) {
         if (location.bucket().chars().anyMatch(c -> "*?[]{}\\".indexOf(c) >= 0)) {
             throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "The bucket must be literal");
         }
