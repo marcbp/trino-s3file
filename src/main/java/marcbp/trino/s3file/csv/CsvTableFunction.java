@@ -17,8 +17,8 @@ import io.trino.spi.function.table.Argument;
 import io.trino.spi.function.table.ReturnTypeSpecification;
 import io.trino.spi.function.table.ScalarArgumentSpecification;
 import io.trino.spi.function.table.TableFunctionAnalysis;
-import io.trino.spi.type.Type;
 import io.trino.spi.type.BooleanType;
+import io.trino.spi.type.Type;
 import io.trino.spi.type.VarcharType;
 import marcbp.trino.s3file.S3FileColumnHandle;
 import marcbp.trino.s3file.file.AbstractDelimitedFilePageSource;
@@ -42,11 +42,14 @@ import java.util.Map;
 
 import static java.util.Objects.requireNonNull;
 import static marcbp.trino.s3file.util.TableFunctionArguments.columnsArgumentSpecification;
-import static marcbp.trino.s3file.util.TableFunctionArguments.onErrorArgumentSpecification;
+import static marcbp.trino.s3file.util.TableFunctionArguments.compressionArgumentSpecification;
 import static marcbp.trino.s3file.util.TableFunctionArguments.encodingArgumentSpecification;
-import static marcbp.trino.s3file.util.TableFunctionArguments.fileArguments;
+import static marcbp.trino.s3file.util.TableFunctionArguments.globArgumentSpecification;
+import static marcbp.trino.s3file.util.TableFunctionArguments.onErrorArgumentSpecification;
 import static marcbp.trino.s3file.util.TableFunctionArguments.optionalBoolean;
 import static marcbp.trino.s3file.util.TableFunctionArguments.optionalString;
+import static marcbp.trino.s3file.util.TableFunctionArguments.pathArgumentSpecification;
+import static marcbp.trino.s3file.util.TableFunctionArguments.pathColumnArgumentSpecification;
 import static marcbp.trino.s3file.util.TableFunctionArguments.requirePath;
 import static marcbp.trino.s3file.util.TableFunctionArguments.resolveEncoding;
 import static marcbp.trino.s3file.util.TableFunctionArguments.resolveSplitSizeBytes;
@@ -76,7 +79,8 @@ public final class CsvTableFunction extends AbstractConnectorTableFunction {
         super(
                 "csv",
                 "load",
-                fileArguments(
+                List.of(
+                        pathArgumentSpecification(),
                         ScalarArgumentSpecification.builder()
                                 .name(DELIMITER_ARGUMENT)
                                 .type(VarcharType.VARCHAR)
@@ -92,10 +96,13 @@ public final class CsvTableFunction extends AbstractConnectorTableFunction {
                                 .type(BooleanType.BOOLEAN)
                                 .defaultValue(false)
                                 .build(),
-                        encodingArgumentSpecification(),
-                        splitSizeArgumentSpecification(),
                         columnsArgumentSpecification(),
-                        onErrorArgumentSpecification()
+                        encodingArgumentSpecification(),
+                        compressionArgumentSpecification(),
+                        onErrorArgumentSpecification(),
+                        globArgumentSpecification(),
+                        pathColumnArgumentSpecification(),
+                        splitSizeArgumentSpecification()
                 ),
                 ReturnTypeSpecification.GenericTable.GENERIC_TABLE);
         this.s3ClientBuilder = requireNonNull(s3ClientBuilder, "s3ClientBuilder is null");

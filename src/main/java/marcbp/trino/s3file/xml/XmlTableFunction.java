@@ -44,11 +44,14 @@ import static io.airlift.slice.SizeOf.sizeOfCharArray;
 import static io.trino.spi.StandardErrorCode.INVALID_FUNCTION_ARGUMENT;
 import static java.util.Objects.requireNonNull;
 import static marcbp.trino.s3file.util.TableFunctionArguments.columnsArgumentSpecification;
-import static marcbp.trino.s3file.util.TableFunctionArguments.onErrorArgumentSpecification;
+import static marcbp.trino.s3file.util.TableFunctionArguments.compressionArgumentSpecification;
 import static marcbp.trino.s3file.util.TableFunctionArguments.encodingArgumentSpecification;
-import static marcbp.trino.s3file.util.TableFunctionArguments.fileArguments;
+import static marcbp.trino.s3file.util.TableFunctionArguments.globArgumentSpecification;
+import static marcbp.trino.s3file.util.TableFunctionArguments.onErrorArgumentSpecification;
 import static marcbp.trino.s3file.util.TableFunctionArguments.optionalBoolean;
 import static marcbp.trino.s3file.util.TableFunctionArguments.optionalString;
+import static marcbp.trino.s3file.util.TableFunctionArguments.pathArgumentSpecification;
+import static marcbp.trino.s3file.util.TableFunctionArguments.pathColumnArgumentSpecification;
 import static marcbp.trino.s3file.util.TableFunctionArguments.requirePath;
 import static marcbp.trino.s3file.util.TableFunctionArguments.resolveEncoding;
 
@@ -72,8 +75,8 @@ public final class XmlTableFunction extends AbstractConnectorTableFunction {
         super(
                 "xml",
                 "load",
-                fileArguments(
-                        encodingArgumentSpecification(),
+                List.of(
+                        pathArgumentSpecification(),
                         ScalarArgumentSpecification.builder()
                                 .name(ROW_ELEMENT_ARGUMENT)
                                 .type(VarcharType.VARCHAR)
@@ -90,7 +93,11 @@ public final class XmlTableFunction extends AbstractConnectorTableFunction {
                                 .defaultValue(false)
                                 .build(),
                         columnsArgumentSpecification(),
-                        onErrorArgumentSpecification()
+                        encodingArgumentSpecification(),
+                        compressionArgumentSpecification(),
+                        onErrorArgumentSpecification(),
+                        globArgumentSpecification(),
+                        pathColumnArgumentSpecification()
                 ),
                 ReturnTypeSpecification.GenericTable.GENERIC_TABLE);
         this.s3ClientBuilder = requireNonNull(s3ClientBuilder, "s3ClientBuilder is null");

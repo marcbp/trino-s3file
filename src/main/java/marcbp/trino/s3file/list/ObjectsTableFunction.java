@@ -19,7 +19,6 @@ import io.trino.spi.type.DateTimeEncoding;
 import io.trino.spi.type.TimeZoneKey;
 import io.trino.spi.type.TimestampWithTimeZoneType;
 import io.trino.spi.type.Type;
-import io.trino.spi.type.BooleanType;
 import io.trino.spi.type.VarcharType;
 import marcbp.trino.s3file.S3FileColumnHandle;
 import marcbp.trino.s3file.file.PageSettings;
@@ -35,8 +34,9 @@ import java.util.Map;
 
 import static io.trino.spi.StandardErrorCode.INVALID_FUNCTION_ARGUMENT;
 import static java.util.Objects.requireNonNull;
-import static marcbp.trino.s3file.util.TableFunctionArguments.optionalString;
+import static marcbp.trino.s3file.util.TableFunctionArguments.globArgumentSpecification;
 import static marcbp.trino.s3file.util.TableFunctionArguments.globEnabled;
+import static marcbp.trino.s3file.util.TableFunctionArguments.optionalString;
 import static marcbp.trino.s3file.util.TableFunctionArguments.pathArgumentSpecification;
 import static marcbp.trino.s3file.util.TableFunctionArguments.requirePath;
 
@@ -84,7 +84,7 @@ public final class ObjectsTableFunction extends AbstractConnectorTableFunction {
                         pathArgumentSpecification(),
                         ScalarArgumentSpecification.builder().name("MODE").type(VarcharType.VARCHAR)
                                 .defaultValue(Slices.utf8Slice("recursive")).build(),
-                        ScalarArgumentSpecification.builder().name("GLOB").type(BooleanType.BOOLEAN).defaultValue(true).build()
+                        globArgumentSpecification()
                 ),
                 ReturnTypeSpecification.GenericTable.GENERIC_TABLE);
         this.s3ClientBuilder = requireNonNull(s3ClientBuilder, "s3ClientBuilder is null");

@@ -38,8 +38,11 @@ import java.util.Optional;
 
 import static io.trino.spi.StandardErrorCode.INVALID_FUNCTION_ARGUMENT;
 import static java.util.Objects.requireNonNull;
+import static marcbp.trino.s3file.util.TableFunctionArguments.compressionArgumentSpecification;
 import static marcbp.trino.s3file.util.TableFunctionArguments.encodingArgumentSpecification;
-import static marcbp.trino.s3file.util.TableFunctionArguments.fileArguments;
+import static marcbp.trino.s3file.util.TableFunctionArguments.globArgumentSpecification;
+import static marcbp.trino.s3file.util.TableFunctionArguments.pathArgumentSpecification;
+import static marcbp.trino.s3file.util.TableFunctionArguments.pathColumnArgumentSpecification;
 import static marcbp.trino.s3file.util.TableFunctionArguments.requirePath;
 import static marcbp.trino.s3file.util.TableFunctionArguments.resolveEncoding;
 import static marcbp.trino.s3file.util.TableFunctionArguments.resolveSplitSizeBytes;
@@ -67,13 +70,17 @@ public final class TextTableFunction extends AbstractConnectorTableFunction {
         super(
                 "txt",
                 "load",
-                fileArguments(
+                List.of(
+                        pathArgumentSpecification(),
                         ScalarArgumentSpecification.builder()
                                 .name(RECORD_DELIMITER_ARGUMENT)
                                 .type(VarcharType.VARCHAR)
                                 .defaultValue(Slices.utf8Slice("\n"))
                                 .build(),
                         encodingArgumentSpecification(),
+                        compressionArgumentSpecification(),
+                        globArgumentSpecification(),
+                        pathColumnArgumentSpecification(),
                         splitSizeArgumentSpecification()
                 ),
                 ReturnTypeSpecification.GenericTable.GENERIC_TABLE);

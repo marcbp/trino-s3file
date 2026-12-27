@@ -42,7 +42,10 @@ import java.util.TreeSet;
 
 import static io.trino.spi.StandardErrorCode.GENERIC_INTERNAL_ERROR;
 import static io.trino.spi.StandardErrorCode.INVALID_FUNCTION_ARGUMENT;
-import static marcbp.trino.s3file.util.TableFunctionArguments.fileArguments;
+import static marcbp.trino.s3file.util.TableFunctionArguments.compressionArgumentSpecification;
+import static marcbp.trino.s3file.util.TableFunctionArguments.globArgumentSpecification;
+import static marcbp.trino.s3file.util.TableFunctionArguments.pathArgumentSpecification;
+import static marcbp.trino.s3file.util.TableFunctionArguments.pathColumnArgumentSpecification;
 import static marcbp.trino.s3file.util.TableFunctionArguments.requirePath;
 import static marcbp.trino.s3file.util.TableFunctionArguments.resolveSplitSizeBytes;
 import static marcbp.trino.s3file.util.TableFunctionArguments.splitSizeArgumentSpecification;
@@ -54,7 +57,12 @@ public final class ParquetTableFunction extends AbstractConnectorTableFunction {
     private final int splitSize;
 
     public ParquetTableFunction(TypeManager typeManager, S3ClientBuilder clients, int splitSize, PageSettings settings) {
-        super("parquet", "load", fileArguments(splitSizeArgumentSpecification()),
+        super("parquet", "load", List.of(
+                pathArgumentSpecification(),
+                compressionArgumentSpecification(),
+                globArgumentSpecification(),
+                pathColumnArgumentSpecification(),
+                splitSizeArgumentSpecification()),
                 ReturnTypeSpecification.GenericTable.GENERIC_TABLE);
         types = new ParquetTypes(typeManager);
         this.clients = clients;

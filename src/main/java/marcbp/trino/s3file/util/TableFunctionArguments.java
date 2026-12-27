@@ -2,20 +2,17 @@ package marcbp.trino.s3file.util;
 
 import io.airlift.slice.Slice;
 import io.airlift.slice.Slices;
+import io.airlift.units.DataSize;
 import io.trino.spi.TrinoException;
 import io.trino.spi.function.table.Argument;
-import io.trino.spi.function.table.ArgumentSpecification;
 import io.trino.spi.function.table.DescriptorArgumentSpecification;
 import io.trino.spi.function.table.ScalarArgument;
 import io.trino.spi.function.table.ScalarArgumentSpecification;
-import io.airlift.units.DataSize;
 import io.trino.spi.type.BooleanType;
 import io.trino.spi.type.VarcharType;
 
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 
 import static io.trino.spi.StandardErrorCode.INVALID_FUNCTION_ARGUMENT;
@@ -30,14 +27,17 @@ public final class TableFunctionArguments {
 
     private TableFunctionArguments() {}
 
-    public static List<ArgumentSpecification> fileArguments(ArgumentSpecification... formatArguments) {
-        var arguments = new ArrayList<ArgumentSpecification>(List.of(
-                pathArgumentSpecification(),
-                ScalarArgumentSpecification.builder().name("PATH_COLUMN").type(VarcharType.VARCHAR).defaultValue(null).build(),
-                ScalarArgumentSpecification.builder().name("GLOB").type(BooleanType.BOOLEAN).defaultValue(true).build(),
-                ScalarArgumentSpecification.builder().name("COMPRESSION").type(VarcharType.VARCHAR).defaultValue(Slices.utf8Slice("auto")).build()));
-        arguments.addAll(List.of(formatArguments));
-        return List.copyOf(arguments);
+    public static ScalarArgumentSpecification globArgumentSpecification() {
+        return ScalarArgumentSpecification.builder().name("GLOB").type(BooleanType.BOOLEAN).defaultValue(true).build();
+    }
+
+    public static ScalarArgumentSpecification pathColumnArgumentSpecification() {
+        return ScalarArgumentSpecification.builder().name("PATH_COLUMN").type(VarcharType.VARCHAR).defaultValue(null).build();
+    }
+
+    public static ScalarArgumentSpecification compressionArgumentSpecification() {
+        return ScalarArgumentSpecification.builder().name("COMPRESSION").type(VarcharType.VARCHAR)
+                .defaultValue(Slices.utf8Slice("auto")).build();
     }
 
     public static ScalarArgumentSpecification onErrorArgumentSpecification() {
