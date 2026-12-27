@@ -47,10 +47,12 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
@@ -118,9 +120,8 @@ class TextTableFunctionTest {
 
     @Test
     void pageSourceSkipsPartialFirstRecordOnNonInitialSplit() throws IOException {
-        when(sessionClient.readBytes(eq(PATH), eq(4L), eq(5L), any(), any())).thenReturn(new byte[] {'x'});
-        when(sessionClient.openStream(eq(PATH), eq(5L), eq(40L), any(), any())).thenAnswer(invocation ->
-                stream("a;bravo;charlie;", StandardCharsets.UTF_8));
+        when(sessionClient.openStream(eq(PATH), eq(4L), eq(40L), any(), any())).thenAnswer(invocation ->
+                stream("xa;bravo;charlie;", StandardCharsets.UTF_8));
 
         TextTableFunction.Handle handle = handle(";", 128, 32, StandardCharsets.UTF_8, null, null);
         FileSplit split = new FileSplit(handle.selection().objects().getFirst(), "split-1", 5, 20, 40, false, false);
@@ -133,14 +134,14 @@ class TextTableFunctionTest {
         assertEquals("charlie", VarcharType.createUnboundedVarcharType().getObjectValue(page.getBlock(0), 1));
         assertEquals(null, pageSource.getNextSourcePage());
 
-        verify(sessionClient).openStream(eq(PATH), eq(5L), eq(40L), any(), any());
+        verify(sessionClient, never()).readBytes(any(), anyLong(), any(), any(), any());
+        verify(sessionClient).openStream(eq(PATH), eq(4L), eq(40L), any(), any());
     }
 
     @Test
     void pageSourceKeepsFirstRecordWhenSplitStartsAfterDelimiter() throws IOException {
-        when(sessionClient.readBytes(eq(PATH), eq(5L), eq(6L), any(), any())).thenReturn(new byte[] {';'});
-        when(sessionClient.openStream(eq(PATH), eq(6L), eq(40L), any(), any())).thenAnswer(invocation ->
-                stream("bravo;charlie;", StandardCharsets.UTF_8));
+        when(sessionClient.openStream(eq(PATH), eq(5L), eq(40L), any(), any())).thenAnswer(invocation ->
+                stream(";bravo;charlie;", StandardCharsets.UTF_8));
 
         TextTableFunction.Handle handle = handle(";", 128, 32, StandardCharsets.UTF_8, null, null);
         FileSplit split = new FileSplit(handle.selection().objects().getFirst(), "split-1", 6, 20, 40, false, false);
@@ -163,9 +164,8 @@ class TextTableFunctionTest {
 
         when(sessionClient.openStream(eq(PATH), eq(0L), eq((long) contentBytes.length), any(), any())).thenAnswer(invocation ->
                 new ByteArrayInputStream(contentBytes));
-        when(sessionClient.readBytes(eq(PATH), eq(boundary - 1), eq(boundary), any(), any())).thenReturn(new byte[] {'x'});
-        when(sessionClient.openStream(eq(PATH), eq(boundary), eq((long) contentBytes.length), any(), any())).thenAnswer(invocation ->
-                new ByteArrayInputStream(Arrays.copyOfRange(contentBytes, (int) boundary, contentBytes.length)));
+        when(sessionClient.openStream(eq(PATH), eq(boundary - 1), eq((long) contentBytes.length), any(), any())).thenAnswer(invocation ->
+                new ByteArrayInputStream(Arrays.copyOfRange(contentBytes, (int) boundary - 1, contentBytes.length)));
 
         TextTableFunction.Handle handle = handle("\n", contentBytes.length, (int) boundary, StandardCharsets.UTF_8, null, null);
         FileSplit first = new FileSplit(handle.selection().objects().getFirst(), "split-0", 0, boundary, contentBytes.length, true, false);
@@ -317,7 +317,7 @@ class TextTableFunctionTest {
     @Test
     void emptyObjectFinishesAndClosesResources() throws IOException {
         InputStream stream = mock(InputStream.class);
-        when(stream.read()).thenReturn(-1);
+        when(stream.read(any(byte[].class), anyInt(), anyInt())).thenReturn(-1);
         when(sessionClient.openStream(eq(PATH), eq(0L), any(), any(), any())).thenReturn(stream);
         TextTableFunction.Handle handle = handle("\n", 0, 32, StandardCharsets.UTF_8, null, null);
         ConnectorPageSource source = function.createPageSource(
@@ -335,7 +335,7 @@ class TextTableFunctionTest {
     void readFailureClosesStreamAndSession() throws IOException {
         InputStream stream = mock(InputStream.class);
         IOException failure = new IOException("read failed");
-        when(stream.read()).thenThrow(failure);
+        when(stream.read(any(byte[].class), anyInt(), anyInt())).thenThrow(failure);
         when(sessionClient.openStream(eq(PATH), eq(0L), any(), any(), any())).thenReturn(stream);
         TextTableFunction.Handle handle = handle("\n", 64, 32, StandardCharsets.UTF_8, null, null);
         ConnectorPageSource source = function.createPageSource(

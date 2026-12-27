@@ -199,9 +199,8 @@ class CsvTableFunctionTest {
 
     @Test
     void pageSourceKeepsBoundaryAlignedFirstRowOnNonInitialSplit() throws IOException {
-        when(sessionClient.readBytes(eq(PATH), eq(9L), eq(10L), any(), any())).thenReturn(new byte[] {'\n'});
-        when(sessionClient.openStream(eq(PATH), eq(10L), eq(40L), any(), any())).thenAnswer(invocation ->
-                stream("3;4\n5;6\n", StandardCharsets.UTF_8));
+        when(sessionClient.openStream(eq(PATH), eq(9L), eq(40L), any(), any())).thenAnswer(invocation ->
+                stream("\n3;4\n5;6\n", StandardCharsets.UTF_8));
 
         CsvTableFunction.Handle handle = handle(List.of("c1", "c2"), false, false, 128, 32);
         FileSplit split = new FileSplit(handle.selection().objects().getFirst(), "split-1", 10, 20, 40, false, false);

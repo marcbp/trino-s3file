@@ -278,9 +278,8 @@ class JsonTableFunctionTest {
 
     @Test
     void pageSourceSkipsPartialFirstLineOnNonInitialSplit() throws IOException {
-        when(sessionClient.readBytes(eq(PATH), eq(11L), eq(12L), any(), any())).thenReturn(new byte[] {'x'});
-        when(sessionClient.openStream(eq(PATH), eq(12L), eq(64L), any(), any())).thenAnswer(invocation ->
-                stream("""
+        when(sessionClient.openStream(eq(PATH), eq(11L), eq(64L), any(), any())).thenAnswer(invocation ->
+                stream("x" + """
                         ive":false}
                         {"event_id":2,"active":true}
                         """, StandardCharsets.UTF_8));
@@ -300,14 +299,13 @@ class JsonTableFunctionTest {
         assertEquals(true, BooleanType.BOOLEAN.getObjectValue(page.getBlock(1), 0));
         assertEquals(null, pageSource.getNextSourcePage());
 
-        verify(sessionClient).openStream(eq(PATH), eq(12L), eq(64L), any(), any());
+        verify(sessionClient).openStream(eq(PATH), eq(11L), eq(64L), any(), any());
     }
 
     @Test
     void pageSourceKeepsFirstLineWhenSplitAlreadyStartsAtBoundary() throws IOException {
-        when(sessionClient.readBytes(eq(PATH), eq(31L), eq(32L), any(), any())).thenReturn(new byte[] {'\n'});
-        when(sessionClient.openStream(eq(PATH), eq(32L), eq(96L), any(), any())).thenAnswer(invocation ->
-                stream("""
+        when(sessionClient.openStream(eq(PATH), eq(31L), eq(96L), any(), any())).thenAnswer(invocation ->
+                stream("\n" + """
                         {"event_id":2,"active":true}
                         {"event_id":3,"active":false}
                         """, StandardCharsets.UTF_8));
@@ -338,9 +336,8 @@ class JsonTableFunctionTest {
 
         when(sessionClient.openStream(eq(PATH), eq(0L), eq(contentBytes), any(), any())).thenAnswer(invocation ->
                 stream(content, StandardCharsets.UTF_8));
-        when(sessionClient.readBytes(eq(PATH), eq(firstRecordBytes - 1), eq(firstRecordBytes), any(), any())).thenReturn(new byte[] {'\n'});
-        when(sessionClient.openStream(eq(PATH), eq(firstRecordBytes), eq(contentBytes), any(), any())).thenAnswer(invocation ->
-                stream(secondRecord, StandardCharsets.UTF_8));
+        when(sessionClient.openStream(eq(PATH), eq(firstRecordBytes - 1), eq(contentBytes), any(), any())).thenAnswer(invocation ->
+                stream("\n" + secondRecord, StandardCharsets.UTF_8));
 
         JsonTableFunction.Handle handle = handle(
                 List.of("event_id", "active"),

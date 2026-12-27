@@ -32,28 +32,16 @@ public abstract class AbstractDelimitedFilePageSource<H extends BaseTextFileHand
 
     @Override
     protected final void openSource() throws IOException {
-        if (!split.first() && delimiter.length > 1) {
-            long start = alignmentStart();
-            recordReader = new ByteDelimitedRecordReader(openStream(start), charset, delimiter, trimCarriageReturn);
-            addBytesWithinPrimary(start - split.startOffset());
-            while (bytesWithinPrimary < 0) {
-                var fragment = readLine();
-                if (fragment.isEmpty()) {
-                    break;
-                }
-                addBytesWithinPrimary(fragment.orElseThrow().bytesConsumed());
+        // Include the preceding delimiter in the GET so aligned splits need no probe.
+        long start = split.first() ? split.startOffset() : alignmentStart();
+        recordReader = new ByteDelimitedRecordReader(openStream(start), charset, delimiter, trimCarriageReturn);
+        addBytesWithinPrimary(start - split.startOffset());
+        while (bytesWithinPrimary < 0) {
+            var fragment = readLine();
+            if (fragment.isEmpty()) {
+                break;
             }
-        }
-        else {
-            // Probe before opening the long-lived GET, so alignment cannot exhaust the S3 pool.
-            boolean skipFragment = !startsAfterDelimiter();
-            recordReader = new ByteDelimitedRecordReader(openStream(), charset, delimiter, trimCarriageReturn);
-            if (skipFragment) {
-                var fragment = readLine();
-                if (fragment.isPresent()) {
-                    addBytesWithinPrimary(fragment.orElseThrow().bytesConsumed());
-                }
-            }
+            addBytesWithinPrimary(fragment.orElseThrow().bytesConsumed());
         }
         afterSourceOpened();
     }
@@ -91,16 +79,10 @@ public abstract class AbstractDelimitedFilePageSource<H extends BaseTextFileHand
         return 0;
     }
 
-    private boolean startsAfterDelimiter() throws IOException {
-        if (split.first()) {
-            return true;
-        }
-        if (delimiter.length == 0 || split.startOffset() < delimiter.length) {
-            return false;
-        }
-        byte[] preceding = sessionClient.readBytes(split.object().path(), split.startOffset() - delimiter.length,
-                split.startOffset(), split.object().versionIdRef(), split.object().eTagRef());
-        return Arrays.equals(preceding, delimiter);
+    @Override
+    protected final long pageInputBytes() {
+        // Exclude bytes prefetched for the next page.
+        return bytesWithinPrimary;
     }
 
     protected void afterSourceOpened() throws IOException {}

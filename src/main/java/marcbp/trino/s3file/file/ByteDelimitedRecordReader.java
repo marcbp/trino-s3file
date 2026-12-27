@@ -24,8 +24,8 @@ public final class ByteDelimitedRecordReader implements Closeable {
     private final byte[] delimiter;
     private final Charset recordCharset;
     private final int characterWidth;
-    private int pendingFirst = -1;
-    private int pendingSecond = -1;
+    private int start;
+    private int limit;
     private int bomBytes;
     private final byte[] carriageReturn;
 
@@ -50,8 +50,12 @@ public final class ByteDelimitedRecordReader implements Closeable {
                 bomBytes = 2;
             }
             else {
-                pendingFirst = first;
-                pendingSecond = second;
+                if (first >= 0) {
+                    buffer[limit++] = (byte) first;
+                }
+                if (second >= 0) {
+                    buffer[limit++] = (byte) second;
+                }
             }
         }
         this.recordCharset = encoding;
@@ -66,50 +70,65 @@ public final class ByteDelimitedRecordReader implements Closeable {
     }
 
     public Optional<Record> readNext() throws IOException {
-        int size = 0;
-        int next;
-        while ((next = readByte()) != -1) {
-            if (size == buffer.length) {
-                buffer = Arrays.copyOf(buffer, buffer.length * 2);
-            }
-            buffer[size] = (byte) next;
-            size++;
-            if (size % characterWidth == 0 && endsWith(buffer, size, delimiter)) {
-                int contentLength = size - delimiter.length;
-                if (carriageReturn != null && endsWith(buffer, contentLength, carriageReturn)) {
-                    contentLength -= carriageReturn.length;
+        int scanned = 0;
+        while (true) {
+            int end = findDelimiter(start + scanned);
+            if (end >= 0) {
+                int contentEnd = end - delimiter.length;
+                if (carriageReturn != null && contentEnd - start >= carriageReturn.length
+                        && endsWith(buffer, contentEnd, carriageReturn)) {
+                    contentEnd -= carriageReturn.length;
                 }
-                return Optional.of(record(contentLength, size, true));
+                return Optional.of(record(contentEnd, end, true));
+            }
+
+            // Compact only the unfinished record. Keep the scan offset across short reads.
+            scanned = limit - start;
+            if (start > 0) {
+                System.arraycopy(buffer, start, buffer, 0, scanned);
+                start = 0;
+                limit = scanned;
+            }
+            if (limit == buffer.length) {
+                buffer = Arrays.copyOf(buffer, Math.multiplyExact(buffer.length, 2));
+            }
+            int count = input.read(buffer, limit, buffer.length - limit);
+            if (count < 0) {
+                return limit == 0 ? Optional.empty() : Optional.of(record(limit, limit, false));
+            }
+            limit += count;
+        }
+    }
+
+    private int findDelimiter(int from) {
+        if (delimiter.length == 1) {
+            byte separator = delimiter[0];
+            for (int i = from; i < limit; i++) {
+                if (buffer[i] == separator) {
+                    return i + 1;
+                }
+            }
+            return -1;
+        }
+        for (int end = Math.max(start + delimiter.length, from + 1); end <= limit; end++) {
+            if ((end - start) % characterWidth == 0 && endsWith(buffer, end, delimiter)) {
+                return end;
             }
         }
-
-        if (size == 0) {
-            return Optional.empty();
-        }
-        return Optional.of(record(size, size, false));
+        return -1;
     }
 
     static int characterWidth(Charset charset) {
         return StandardCharsets.UTF_16LE.equals(charset) || StandardCharsets.UTF_16BE.equals(charset) ? 2 : 1;
     }
 
-    private int readByte() throws IOException {
-        if (pendingFirst >= 0) {
-            int value = pendingFirst;
-            pendingFirst = pendingSecond;
-            pendingSecond = -1;
-            return value;
-        }
-        return input.read();
-    }
-
-    private Record record(int length, int size, boolean terminated) {
-        long consumed = (long) size + bomBytes;
+    private Record record(int contentEnd, int end, boolean terminated) {
+        long consumed = (long) (end - start) + bomBytes;
         bomBytes = 0;
-        // Each record owns its bytes, even after the reader reuses the buffer.
         byte[] content = recordCharset.equals(charset)
-                ? Arrays.copyOf(buffer, length)
-                : new String(buffer, 0, length, recordCharset).getBytes(charset);
+                ? Arrays.copyOfRange(buffer, start, contentEnd)
+                : new String(buffer, start, contentEnd - start, recordCharset).getBytes(charset);
+        start = end;
         return new Record(content, consumed, terminated);
     }
 

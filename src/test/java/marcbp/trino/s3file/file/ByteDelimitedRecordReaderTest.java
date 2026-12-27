@@ -35,6 +35,26 @@ class ByteDelimitedRecordReaderTest {
     }
 
     @Test
+    void shortReadsPreserveDelimitersAndPreviouslyReturnedRecords() throws IOException {
+        var input = new ByteArrayInputStream("ab||cd||||end".getBytes(StandardCharsets.UTF_8)) {
+            @Override
+            public int read(byte[] bytes, int offset, int length) {
+                return super.read(bytes, offset, Math.min(3, length));
+            }
+        };
+        try (var reader = new ByteDelimitedRecordReader(input, StandardCharsets.UTF_8,
+                "||".getBytes(StandardCharsets.UTF_8), false)) {
+            var first = reader.readNext().orElseThrow();
+            for (String expected : List.of("cd", "", "end")) {
+                assertEquals(expected, reader.readNext().orElseThrow().value(StandardCharsets.UTF_8));
+            }
+            assertEquals("ab", first.value(StandardCharsets.UTF_8));
+            assertEquals(4, first.bytesConsumed());
+            assertEquals(java.util.Optional.empty(), reader.readNext());
+        }
+    }
+
+    @Test
     void littleEndianBomAppliesToEveryRecord() throws IOException {
         byte[] data = "\ufeffé\r\n終\r\n".getBytes(StandardCharsets.UTF_16LE);
         assertLines(StandardCharsets.UTF_16, data, List.of("é", "終"), true);

@@ -136,6 +136,10 @@ public abstract class AbstractTextFilePageSource<H extends BaseTextFileHandle, T
         return primaryLength == 0 && split.object().compression() == Compression.NONE;
     }
 
+    protected long pageInputBytes() {
+        return input.decodedBytes();
+    }
+
     protected abstract void openSource() throws IOException;
 
     protected abstract RecordReadResult<T> readNextRecord() throws IOException;
@@ -191,7 +195,7 @@ public abstract class AbstractTextFilePageSource<H extends BaseTextFileHandle, T
             }
 
             PageBuilder pageBuilder = new PageBuilder(handle.scan().page().batchSize(), projectedTypes);
-            long pageStartBytes = input.decodedBytes();
+            long pageStartBytes = pageInputBytes();
             recordLoop:
             while (!pageBuilder.isFull()) {
                 if (!split.last() && bytesWithinPrimary >= primaryLength) {
@@ -229,7 +233,7 @@ public abstract class AbstractTextFilePageSource<H extends BaseTextFileHandle, T
                     }
                 }
                 completedPositions++;
-                if (input.decodedBytes() - pageStartBytes >= handle.scan().page().targetSizeBytes()) {
+                if (pageInputBytes() - pageStartBytes >= handle.scan().page().targetSizeBytes()) {
                     break;
                 }
             }
