@@ -28,8 +28,8 @@ class FileSelectionTest {
                 .toList();
         var scan = new ScanSettings(32, PageSettings.DEFAULT, "UTF-8");
         var options = new TextTableFunction.TextOptions("\n");
-        var small = new TextTableFunction.Handle(new FileSelection(List.of(objects.getFirst()), "$path"), scan, options);
-        var large = new TextTableFunction.Handle(new FileSelection(objects, "$path"), scan, options);
+        var small = new TextTableFunction.Handle(new FileSelection(List.of(objects.getFirst()), "_path"), scan, options);
+        var large = new TextTableFunction.Handle(new FileSelection(objects, "_path"), scan, options);
         var mapper = new ObjectMapper();
         assertEquals(mapper.writeValueAsString(small), mapper.writeValueAsString(large));
         assertEquals(40_000, large.createSplits().size());
@@ -52,7 +52,7 @@ class FileSelectionTest {
 
         var selection = FileSelection.resolve(client, "s3://bucket/logs/{,**/}*.jsonl", Map.of());
         assertEquals(List.of(a.path(), b.path()), selection.objects().stream().map(S3ObjectRef::path).toList());
-        assertEquals("$path", selection.pathColumn());
+        assertEquals("_path", selection.pathColumn());
         assertEquals(Optional.of("etag-logs/a.jsonl"), selection.objects().getFirst().eTagRef());
         verify(client, never()).getObjectMetadata(anyString());
 
@@ -150,7 +150,7 @@ class FileSelectionTest {
                         List.of(), Optional.empty()));
         var selection = FileSelection.resolve(client, "s3://bucket/logs/\\[2026\\]/file\\?*.txt", Map.of());
         assertEquals(List.of(alsoIntended.path(), intended.path()), selection.objects().stream().map(S3ObjectRef::path).toList());
-        assertEquals("$path", selection.pathColumn());
+        assertEquals("_path", selection.pathColumn());
         verify(client, never()).getObjectMetadata(anyString());
     }
 

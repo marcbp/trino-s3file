@@ -59,10 +59,10 @@ public abstract class BaseTextFileHandle implements RuntimeTableHandle {
             output.add(new Column(names.get(i), types.isEmpty() ? VarcharType.VARCHAR : types.get(i), Kind.DATA));
         }
         if (scan.capture()) {
-            if (names.stream().anyMatch("_errors"::equalsIgnoreCase)) {
-                throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "Capture conflicts with data column _errors");
+            if (names.stream().anyMatch("_error"::equalsIgnoreCase)) {
+                throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "Capture conflicts with data column _error");
             }
-            output.add(new Column("_errors", VarcharType.VARCHAR, Kind.ERROR));
+            output.add(new Column("_error", VarcharType.VARCHAR, Kind.ERROR));
         }
         String path = source.pathColumn();
         if (!path.isEmpty()) {

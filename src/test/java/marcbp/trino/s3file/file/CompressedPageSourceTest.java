@@ -37,7 +37,7 @@ class CompressedPageSourceTest {
     void pagesStreamBeforeCompressedEofAndUseDecodedSizeLimits(Compression codec, String format) throws Exception {
         byte[] compressed = CompressedTestData.compressed(codec, format);
         var object = new S3ObjectRef("s3://bucket/file", compressed.length, "etag", null, codec);
-        var selection = new FileSelection(List.of(object), "$path");
+        var selection = new FileSelection(List.of(object), "_path");
         var scan = new ScanSettings(1, new PageSettings(10_000, 1024), "UTF-8");
         String firstValue = CompressedTestData.content("txt").lines().findFirst().orElseThrow();
         var session = mock(ConnectorSession.class);
@@ -64,7 +64,7 @@ class CompressedPageSourceTest {
             String json = mapper.writeValueAsString(handle);
             assertFalse(json.contains("selection"));
             BaseTextFileHandle workerHandle = mapper.readValue(json, handle.getClass());
-            var columns = List.of(new S3FileColumnHandle("$path", 1),
+            var columns = List.of(new S3FileColumnHandle("_path", 1),
                     new S3FileColumnHandle(format.equals("txt") ? "line" : "value", 0));
             ConnectorPageSource source = switch (workerHandle) {
                 case TextTableFunction.Handle h -> new TextTableFunction(builder).createPageSource(session, h, splits.getFirst(), columns);

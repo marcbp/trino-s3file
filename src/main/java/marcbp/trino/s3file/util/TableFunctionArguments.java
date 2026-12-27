@@ -57,7 +57,7 @@ public final class TableFunctionArguments {
     public static String resolvePathColumn(Map<String, Argument> arguments, boolean glob) {
         ScalarArgument argument = scalarArgument(arguments, "PATH_COLUMN");
         if (argument == null || argument.getValue() == null) {
-            return glob ? "$path" : "";
+            return glob ? "_path" : "";
         }
         String column = stringValue(argument, "PATH_COLUMN");
         if (!column.isEmpty() && column.isBlank()) {

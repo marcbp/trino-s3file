@@ -48,11 +48,11 @@ class ReadmeExamplesIT {
         var capture = load.formatted("capture");
         assertEquals(List.of(List.of("1", "12.50", path, "ok"), List.of("3", "19.90", path, "ok"),
                 Arrays.asList(null, null, path, "INVALID_VALUE")), environment.query("""
-                SELECT id, CAST(amount AS VARCHAR), source, coalesce(json_extract_scalar(_errors, '$.code'), 'ok')
+                SELECT id, CAST(amount AS VARCHAR), source, coalesce(json_extract_scalar(_error, '$.code'), 'ok')
                 """ + capture + " ORDER BY id NULLS LAST"));
         assertEquals(List.of(List.of("amount", "true")), environment.query("""
-                SELECT lower(json_extract_scalar(_errors, '$.column')), json_extract_scalar(_errors, '$.raw') LIKE '%abc%'
-                """ + capture + " WHERE _errors IS NOT NULL"));
+                SELECT lower(json_extract_scalar(_error, '$.column')), json_extract_scalar(_error, '$.raw') LIKE '%abc%'
+                """ + capture + " WHERE _error IS NOT NULL"));
     }
 
     @ParameterizedTest
@@ -60,7 +60,7 @@ class ReadmeExamplesIT {
     void captureIncludesParserErrorsDuringInferredReads(String input) throws Exception {
         String[] parts = input.split(":");
         var rows = environment.query("""
-                SELECT count(*), count(id), count(json_extract_scalar(_errors, '$.raw'))
+                SELECT count(*), count(id), count(json_extract_scalar(_error, '$.raw'))
                 FROM TABLE(s3file.%s.load(path => 's3://mybucket/%s', on_error => 'capture'))
                 """.formatted(parts[0], parts[1]));
         assertEquals(List.of(parts[0].equals("json") ? List.of("2", "1", "1") : List.of("3", "2", "1")), rows);
@@ -131,10 +131,10 @@ class ReadmeExamplesIT {
     @Test
     void capturePreservesTheEntireMultilineCsvRecord() throws Exception {
         assertEquals(List.of(List.of("1;\"hello\nfrom two physical lines\"")), environment.query("""
-                SELECT json_extract_scalar(_errors, '$.raw')
+                SELECT json_extract_scalar(_error, '$.raw')
                 FROM TABLE(s3file.csv.load(path => 's3://mybucket/multiline.csv', multiline => true,
                     columns => DESCRIPTOR(id BIGINT, comment VARCHAR(5)), on_error => 'capture'))
-                WHERE _errors IS NOT NULL
+                WHERE _error IS NOT NULL
                 """));
     }
 
@@ -175,7 +175,7 @@ class ReadmeExamplesIT {
                 """));
         assertEquals(List.of(List.of("1", "yes", "s3://mybucket/schema/01-reference.jsonl"),
                 Arrays.asList("2", null, "s3://mybucket/schema/02-missing.jsonl")), environment.query("""
-                SELECT id, optional, "$path" FROM TABLE(s3file.json.load(path => 's3://mybucket/schema/*.jsonl',
+                SELECT id, optional, _path FROM TABLE(s3file.json.load(path => 's3://mybucket/schema/*.jsonl',
                     columns => DESCRIPTOR(id INTEGER, optional VARCHAR))) ORDER BY id
                 """));
     }
@@ -500,7 +500,7 @@ class ReadmeExamplesIT {
     void globKeepsMultipleSplitsPerObjectAndProvenance(String format) throws Exception {
         String extension = format.equals("json") ? "jsonl" : format;
         String id = format.equals("txt") ? "CAST(split_part(line, '|', 1) AS bigint)" : "CAST(id AS bigint)";
-        var rows = environment.query("SELECT \"$path\", count(*), count(DISTINCT " + id + "), sum(" + id + ") "
+        var rows = environment.query("SELECT _path, count(*), count(DISTINCT " + id + "), sum(" + id + ") "
                 + "FROM TABLE(s3file." + format + ".load(path => 's3://mybucket/multi/{,**/}*." + extension
                 + "', split_size_mb => 1)) GROUP BY 1 ORDER BY 1");
         assertEquals(List.of(
@@ -578,7 +578,7 @@ class ReadmeExamplesIT {
         String extension = format.equals("json") ? "jsonl" : format;
         String id = format.equals("txt") ? "CAST(split_part(line, '|', 1) AS bigint)" : "CAST(id AS bigint)";
         String splitSize = format.equals("xml") ? "" : ", split_size_mb => 1";
-        var rows = environment.query("SELECT \"$path\", count(*), count(DISTINCT " + id + "), sum(" + id + ") "
+        var rows = environment.query("SELECT _path, count(*), count(DISTINCT " + id + "), sum(" + id + ") "
                 + "FROM TABLE(s3file." + format + ".load(path => 's3://mybucket/gzip/" + format + "/*." + extension
                 + ".gz'" + splitSize + ")) GROUP BY 1 ORDER BY 1");
         assertEquals(IntStream.range(0, 24).mapToObj(part -> List.of(
@@ -629,7 +629,7 @@ class ReadmeExamplesIT {
         String prefix = "s3://mybucket/codecs/" + format + "/" + codec.name().toLowerCase(Locale.ROOT) + "/";
         String value = format.equals("txt") ? "line" : "value";
         String splitSize = format.equals("xml") ? "" : ", split_size_mb => 1";
-        var rows = environment.query("SELECT \"$path\", count(*), count(DISTINCT " + value + ") FROM TABLE(s3file."
+        var rows = environment.query("SELECT _path, count(*), count(DISTINCT " + value + ") FROM TABLE(s3file."
                 + format + ".load(path => '" + prefix + "part-*." + TrinoIntegrationEnvironment.compressionExtension(codec)
                 + "'" + splitSize + ")) GROUP BY 1 ORDER BY 1");
         String count = Integer.toString(CompressedTestData.ROWS);
@@ -644,7 +644,7 @@ class ReadmeExamplesIT {
     @ValueSource(strings = {"txt", "csv", "json", "xml"})
     void aGlobCanMixAllCompressionAlgorithms(String format) throws Exception {
         assertEquals(List.of(List.of(Integer.toString(2 * 5 * CompressedTestData.ROWS), "10")), environment.query(
-                "SELECT count(*), count(DISTINCT \"$path\") FROM TABLE(s3file." + format
+                "SELECT count(*), count(DISTINCT _path) FROM TABLE(s3file." + format
                         + ".load(path => 's3://mybucket/codecs/" + format + "/*/part-*'))"));
     }
 

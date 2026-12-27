@@ -310,7 +310,7 @@ class XmlTableFunctionTest {
 
         Descriptor descriptor = analysis.getReturnedType().orElseThrow();
         Descriptor expected = Descriptor.descriptor(
-                List.of("@code", "name", "_errors"),
+                List.of("@code", "name", "_error"),
                 List.of(
                         VarcharType.createUnboundedVarcharType(),
                         VarcharType.createUnboundedVarcharType(),
@@ -318,7 +318,7 @@ class XmlTableFunctionTest {
         assertEquals(expected, descriptor);
 
         XmlTableFunction.Handle handle = (XmlTableFunction.Handle) analysis.getHandle();
-        assertEquals(List.of("@code", "name", "_errors"), handle.columnNames());
+        assertEquals(List.of("@code", "name", "_error"), handle.columnNames());
     }
 
     @Test
