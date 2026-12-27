@@ -11,6 +11,7 @@ import io.trino.spi.function.table.DescriptorArgument;
 import io.trino.spi.function.table.ScalarArgument;
 import io.trino.spi.function.table.TableFunctionAnalysis;
 import io.trino.spi.type.BigintType;
+import io.trino.spi.type.BooleanType;
 import io.trino.spi.type.VarcharType;
 import marcbp.trino.s3file.S3FileColumnHandle;
 import marcbp.trino.s3file.file.Compression;
@@ -117,7 +118,7 @@ class CsvTableFunctionTest {
 
         Map<String, Argument> arguments = Map.of(
                 "PATH", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice(PATH)),
-                "HEADER", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice("false"))
+                "HEADER", new ScalarArgument(BooleanType.BOOLEAN, false)
         );
 
         TableFunctionAnalysis analysis = function.analyze(
@@ -184,7 +185,7 @@ class CsvTableFunctionTest {
 
         Map<String, Argument> arguments = Map.of(
                 "PATH", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice(PATH)),
-                "MULTILINE", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice("true")));
+                "MULTILINE", new ScalarArgument(BooleanType.BOOLEAN, true));
 
         CsvTableFunction.Handle handle = (CsvTableFunction.Handle) function.analyze(
                 mock(ConnectorSession.class),

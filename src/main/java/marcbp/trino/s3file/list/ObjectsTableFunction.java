@@ -21,6 +21,7 @@ import io.trino.spi.type.DateTimeEncoding;
 import io.trino.spi.type.TimeZoneKey;
 import io.trino.spi.type.TimestampWithTimeZoneType;
 import io.trino.spi.type.Type;
+import io.trino.spi.type.BooleanType;
 import io.trino.spi.type.VarcharType;
 import marcbp.trino.s3file.S3FileColumnHandle;
 import marcbp.trino.s3file.file.PageSettings;
@@ -92,13 +93,13 @@ public final class ObjectsTableFunction extends AbstractConnectorTableFunction {
                                 .build(),
                         ScalarArgumentSpecification.builder()
                                 .name(RECURSIVE_ARGUMENT)
-                                .type(VarcharType.VARCHAR)
-                                .defaultValue(Slices.utf8Slice("true"))
+                                .type(BooleanType.BOOLEAN)
+                                .defaultValue(true)
                                 .build(),
                         ScalarArgumentSpecification.builder()
                                 .name(INCLUDE_PREFIXES_ARGUMENT)
-                                .type(VarcharType.VARCHAR)
-                                .defaultValue(Slices.utf8Slice("false"))
+                                .type(BooleanType.BOOLEAN)
+                                .defaultValue(false)
                                 .build()
                 ),
                 ReturnTypeSpecification.GenericTable.GENERIC_TABLE);

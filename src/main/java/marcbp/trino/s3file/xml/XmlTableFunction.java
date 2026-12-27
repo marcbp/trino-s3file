@@ -15,6 +15,7 @@ import io.trino.spi.function.table.Argument;
 import io.trino.spi.function.table.ReturnTypeSpecification;
 import io.trino.spi.function.table.ScalarArgumentSpecification;
 import io.trino.spi.function.table.TableFunctionAnalysis;
+import io.trino.spi.type.BooleanType;
 import io.trino.spi.type.VarcharType;
 import marcbp.trino.s3file.S3FileColumnHandle;
 import marcbp.trino.s3file.file.AbstractTextFilePageSource;
@@ -80,13 +81,13 @@ public final class XmlTableFunction extends AbstractConnectorTableFunction {
                                 .build(),
                         ScalarArgumentSpecification.builder()
                                 .name(INCLUDE_TEXT_ARGUMENT)
-                                .type(VarcharType.VARCHAR)
-                                .defaultValue(Slices.utf8Slice("false"))
+                                .type(BooleanType.BOOLEAN)
+                                .defaultValue(false)
                                 .build(),
                         ScalarArgumentSpecification.builder()
                                 .name(EMPTY_AS_NULL_ARGUMENT)
-                                .type(VarcharType.VARCHAR)
-                                .defaultValue(Slices.utf8Slice("false"))
+                                .type(BooleanType.BOOLEAN)
+                                .defaultValue(false)
                                 .build(),
                         columnsArgumentSpecification(),
                         onErrorArgumentSpecification()

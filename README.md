@@ -96,7 +96,7 @@ FROM TABLE(
     s3file.xml.load(
         path => 's3://mybucket/data*.xml',
         row_element => 'employee', -- element treated as one row
-        empty_as_null => 'true',  -- convert empty strings to NULL when set to 'true'
+        empty_as_null => true,  -- convert empty strings to NULL when set to true
         encoding => 'UTF-8'
     )
 );
@@ -104,13 +104,13 @@ FROM TABLE(
 
 - `path` (required): exact S3 path or glob selecting XML documents.
 - `row_element` (optional, default `'row'`): element name that represents one logical row; only direct children of that element become columns.
-- `include_text` (optional, default `'false'`): expose mixed-content text (outside child elements) as an extra column named `text`.
-- `empty_as_null` (optional, default `'false'`): convert empty attribute/element values to `NULL`.
+- `include_text` (optional, default `false`): expose mixed-content text (outside child elements) as an extra column named `text`.
+- `empty_as_null` (optional, default `false`): convert empty attribute/element values to `NULL`.
 - `encoding` (optional, default `'UTF-8'`): character set for decoding the file.
 
 Attributes are automatically projected as columns prefixed with `@`, while first-level child elements become `VARCHAR` columns. Nested structures are not flattened; compute additional parsing in SQL as needed.
 
-`include_text` is useful for XML elements that interleave literal text with child nodes. For example, the snippet `<entry status="new">Reminder<message>Hello</message></entry>` yields columns `@status = 'new'`, `message = 'Hello'`, and, when `include_text => 'true'`, `text = 'Reminder'`.
+`include_text` is useful for XML elements that interleave literal text with child nodes. For example, the snippet `<entry status="new">Reminder<message>Hello</message></entry>` yields columns `@status = 'new'`, `message = 'Hello'`, and, when `include_text => true`, `text = 'Reminder'`.
 
 `xml.load` currently processes one object as a single split. This is an intentional product limitation: unlike the line-oriented `txt`, `csv`, and `json` readers, XML parsing is not range-splittable here. Large XML objects therefore run on a single worker split, with lower parallelism and a stronger need to size memory and query timeouts accordingly.
 
@@ -170,8 +170,8 @@ FROM TABLE(
     s3file.csv.load(
         path => 's3://mybucket/data*.csv',
         delimiter => ';',
-        header => 'true',        -- set to 'false' when the CSV has no header row
-        multiline => 'false',    -- set to 'true' for quoted fields containing line breaks
+        header => true,        -- set to false when the CSV has no header row
+        multiline => false,    -- set to true for quoted fields containing line breaks
         encoding => 'UTF-8'      -- override when the file is not UTF-8
     )
 );
@@ -179,8 +179,8 @@ FROM TABLE(
 
 - `path` (required): exact S3 path or glob selecting CSV files.
 - `delimiter` (optional, default `';'`): single character separator.
-- `header` (optional, default `'true'`): when `'false'`, the first row is treated as data and column names default to `column_1`, `column_2`, …
-- `multiline` (optional, default `'false'`): allow quoted fields to contain line breaks. Multiline CSV uses one whole-file split because arbitrary byte offsets are not reliable CSV record boundaries.
+- `header` (optional, default `true`): when `false`, the first row is treated as data and column names default to `column_1`, `column_2`, …
+- `multiline` (optional, default `false`): allow quoted fields to contain line breaks. Multiline CSV uses one whole-file split because arbitrary byte offsets are not reliable CSV record boundaries.
 - `encoding` (optional, default `'UTF-8'`): character set for decoding the file.
 - `split_size_mb` (optional, default connector value `32`): target split size in MiB for distributed reads.
 
@@ -285,8 +285,8 @@ FROM TABLE(
 
 - `bucket` (required): bucket to inspect.
 - `prefix` (optional, default `''`): key prefix to inspect inside the bucket.
-- `recursive_listing` (optional, default `'true'`): list all objects under the prefix when enabled.
-- `include_prefixes` (optional, default `'false'`): include common prefixes as rows when `recursive_listing` is `false`.
+- `recursive_listing` (optional, default `true`): list all objects under the prefix when enabled.
+- `include_prefixes` (optional, default `false`): include common prefixes as rows when `recursive_listing` is `false`.
 
 The function handles S3 pagination internally and returns a row per object or prefix. Use SQL `LIMIT` to cap the result set shown to the user.
 
@@ -312,9 +312,9 @@ FROM TABLE(s3file.json.load(
 ));
 ```
 
-- CSV maps fields by position. Declare every field in file order. With `header => 'true'`, the reader checks the header width and skips it. The descriptor supplies the names.
+- CSV maps fields by position. Declare every field in file order. With `header => true`, the reader checks the header width and skips it. The descriptor supplies the names.
 - JSON and XML match names case-insensitively. Missing fields become `NULL` and undeclared fields are ignored.
-- XML uses `"@id"` for an attribute, `id` for a child element and `text` for direct text when `include_text => 'true'`.
+- XML uses `"@id"` for an attribute, `id` for a child element and `text` for direct text when `include_text => true`.
 
 Each name must be unique and have a type. Supported types are `VARCHAR` (including bounded lengths), `BOOLEAN`, `TINYINT`, `SMALLINT`, `INTEGER`, `BIGINT`, `DOUBLE`, `DECIMAL(p,s)`, `DATE`, `TIMESTAMP(p)` (0–9) and `UUID`.
 Use ISO dates and timestamps without a time zone, such as `2026-03-01 12:34:56.123`. Invalid conversions follow `on_error`.
@@ -377,7 +377,7 @@ Auto selects the codec by extension for each file; a glob can mix codecs and unc
 
 The connector can process `txt`, `csv`, and `json` files in parallel by splitting the object into byte ranges. This works best when records are much smaller than the configured split size.
 
-Splits read far enough past their primary byte boundary to finish the current logical record, so records larger than `split_size_mb` remain complete. CSV with `multiline => 'true'` intentionally uses one whole-file split; uncompressed CSV without quoted line breaks, JSON, and TXT remain range-splittable.
+Splits read far enough past their primary byte boundary to finish the current logical record, so records larger than `split_size_mb` remain complete. CSV with `multiline => true` intentionally uses one whole-file split; uncompressed CSV without quoted line breaks, JSON, and TXT remain range-splittable.
 
 ## Quickstart
 

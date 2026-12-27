@@ -16,7 +16,6 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 import static io.trino.spi.StandardErrorCode.INVALID_FUNCTION_ARGUMENT;
@@ -52,14 +51,7 @@ public final class TableFunctionArguments {
     }
 
     public static boolean globEnabled(Map<String, Argument> arguments) {
-        ScalarArgument argument = scalarArgument(arguments, "GLOB");
-        if (argument == null) {
-            return true;
-        }
-        if (!(argument.getValue() instanceof Boolean enabled)) {
-            throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "GLOB must be true or false");
-        }
-        return enabled;
+        return optionalBoolean(arguments, "GLOB", true);
     }
 
     public static String resolvePathColumn(Map<String, Argument> arguments, boolean glob) {
@@ -126,15 +118,10 @@ public final class TableFunctionArguments {
         if (argument == null) {
             return defaultValue;
         }
-        String text = stringValue(argument, name).trim();
-        if (text.isEmpty()) {
-            return defaultValue;
+        if (argument.getValue() instanceof Boolean value) {
+            return value;
         }
-        return switch (text.toLowerCase(Locale.ROOT)) {
-            case "true" -> true;
-            case "false" -> false;
-            default -> throw new TrinoException(INVALID_FUNCTION_ARGUMENT, name + " must be true or false");
-        };
+        throw new TrinoException(INVALID_FUNCTION_ARGUMENT, name + " must be true or false");
     }
 
     public static ScalarArgument scalarArgument(Map<String, Argument> arguments, String name) {

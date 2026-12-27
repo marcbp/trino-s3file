@@ -11,6 +11,7 @@ import io.trino.spi.function.table.ScalarArgument;
 import io.trino.spi.function.table.TableFunctionAnalysis;
 import io.trino.spi.type.BigintType;
 import io.trino.spi.type.TimestampWithTimeZoneType;
+import io.trino.spi.type.BooleanType;
 import io.trino.spi.type.VarcharType;
 import marcbp.trino.s3file.S3FileColumnHandle;
 import marcbp.trino.s3file.s3.S3ClientBuilder;
@@ -57,8 +58,8 @@ class ObjectsTableFunctionTest {
         Map<String, Argument> arguments = Map.of(
                 "BUCKET", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice(BUCKET)),
                 "PREFIX", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice(PREFIX)),
-                "RECURSIVE_LISTING", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice("false")),
-                "INCLUDE_PREFIXES", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice("true"))
+                "RECURSIVE_LISTING", new ScalarArgument(BooleanType.BOOLEAN, false),
+                "INCLUDE_PREFIXES", new ScalarArgument(BooleanType.BOOLEAN, true)
         );
 
         TableFunctionAnalysis analysis = function.analyze(
@@ -118,8 +119,8 @@ class ObjectsTableFunctionTest {
                 Map.of(
                         "BUCKET", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice(BUCKET)),
                         "PREFIX", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice(PREFIX)),
-                        "RECURSIVE_LISTING", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice("false")),
-                        "INCLUDE_PREFIXES", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice("true"))
+                        "RECURSIVE_LISTING", new ScalarArgument(BooleanType.BOOLEAN, false),
+                        "INCLUDE_PREFIXES", new ScalarArgument(BooleanType.BOOLEAN, true)
                 ),
                 null).getHandle();
 

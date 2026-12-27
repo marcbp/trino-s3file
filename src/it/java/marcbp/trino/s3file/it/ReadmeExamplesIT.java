@@ -132,7 +132,7 @@ class ReadmeExamplesIT {
     void capturePreservesTheEntireMultilineCsvRecord() throws Exception {
         assertEquals(List.of(List.of("1;\"hello\nfrom two physical lines\"")), environment.query("""
                 SELECT json_extract_scalar(_errors, '$.raw')
-                FROM TABLE(s3file.csv.load(path => 's3://mybucket/multiline.csv', multiline => 'true',
+                FROM TABLE(s3file.csv.load(path => 's3://mybucket/multiline.csv', multiline => true,
                     columns => DESCRIPTOR(id BIGINT, comment VARCHAR(5)), on_error => 'capture'))
                 WHERE _errors IS NOT NULL
                 """));
@@ -273,7 +273,7 @@ class ReadmeExamplesIT {
                     s3file.xml.load(
                         path => 's3://mybucket/data.xml',
                         row_element => 'employee',
-                        empty_as_null => 'true',
+                        empty_as_null => true,
                         encoding => 'UTF-8'
                     )
                 )
@@ -297,7 +297,7 @@ class ReadmeExamplesIT {
                     s3file.csv.load(
                         path => 's3://mybucket/data.csv',
                         delimiter => ';',
-                        header => 'true',
+                        header => true,
                         encoding => 'UTF-8'
                     )
                 )
@@ -406,8 +406,8 @@ class ReadmeExamplesIT {
                 SELECT count(*), count(DISTINCT id), min(CAST(id AS bigint)), max(CAST(id AS bigint)), sum(CAST(id AS bigint))
                 FROM TABLE(s3file.csv.load(
                     path => 's3://mybucket/split-data.csv',
-                    header => 'true',
-                    multiline => 'false',
+                    header => true,
+                    multiline => false,
                     split_size_mb => 1
                 ))
                 """);
@@ -421,8 +421,8 @@ class ReadmeExamplesIT {
                 SELECT id, comment
                 FROM TABLE(s3file.csv.load(
                     path => 's3://mybucket/multiline.csv',
-                    header => 'true',
-                    multiline => 'true',
+                    header => true,
+                    multiline => true,
                     split_size_mb => 1
                 ))
                 ORDER BY CAST(id AS bigint)
@@ -450,7 +450,7 @@ class ReadmeExamplesIT {
                 SELECT key, type
                 FROM TABLE(s3file.list.objects(
                     bucket => 'mybucket', prefix => 'listing/',
-                    recursive_listing => 'false', include_prefixes => 'true'
+                    recursive_listing => false, include_prefixes => true
                 ))
                 ORDER BY key
                 """));
@@ -527,7 +527,7 @@ class ReadmeExamplesIT {
     void globSupportsMultilineCsvAndXmlWithMissingFields() throws Exception {
         assertEquals(List.of(List.of("1", "hello\nworld"), List.of("2", "plain")), environment.query("""
                 SELECT id, comment FROM TABLE(s3file.csv.load(
-                    path => 's3://mybucket/multi-line/*.csv', multiline => 'true'
+                    path => 's3://mybucket/multi-line/*.csv', multiline => true
                 )) ORDER BY id
                 """));
         assertEquals(List.of(List.of("1", "one"), Arrays.asList("2", null)), environment.query("""
@@ -604,7 +604,7 @@ class ReadmeExamplesIT {
     void gzipMultilineCsvStillStreamsLogicalRecords() throws Exception {
         assertEquals(List.of(List.of("1", "hello\nworld"), List.of("2", "plain")), environment.query("""
                 SELECT id, comment FROM TABLE(s3file.csv.load(
-                    path => 's3://mybucket/gzip/multiline.csv.gz', multiline => 'true')) ORDER BY id
+                    path => 's3://mybucket/gzip/multiline.csv.gz', multiline => true)) ORDER BY id
                 """));
     }
 

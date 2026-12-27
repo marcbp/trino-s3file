@@ -7,6 +7,7 @@ import io.trino.spi.function.table.Argument;
 import io.trino.spi.function.table.Descriptor;
 import io.trino.spi.function.table.ScalarArgument;
 import io.trino.spi.function.table.TableFunctionAnalysis;
+import io.trino.spi.type.BooleanType;
 import io.trino.spi.type.VarcharType;
 import marcbp.trino.s3file.file.AbstractTextFilePageSource.RecordReadResult;
 import marcbp.trino.s3file.file.Compression;
@@ -186,7 +187,7 @@ class XmlTableFunctionTest {
         Map<String, Argument> arguments = Map.of(
                 "PATH", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice(PATH)),
                 "ROW_ELEMENT", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice("entry")),
-                "INCLUDE_TEXT", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice("true")),
+                "INCLUDE_TEXT", new ScalarArgument(BooleanType.BOOLEAN, true),
                 "ENCODING", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice("ISO-8859-1"))
         );
 
@@ -267,7 +268,7 @@ class XmlTableFunctionTest {
         Map<String, Argument> arguments = Map.of(
                 "PATH", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice(PATH)),
                 "ROW_ELEMENT", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice("item")),
-                "EMPTY_AS_NULL", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice("true"))
+                "EMPTY_AS_NULL", new ScalarArgument(BooleanType.BOOLEAN, true)
         );
 
         TableFunctionAnalysis analysis = function.analyze(
