@@ -156,7 +156,7 @@ public final class TextTableFunction extends AbstractConnectorTableFunction {
         }
     }
 
-    private static final class PageSource extends AbstractDelimitedFilePageSource<Handle, String> {
+    private static final class PageSource extends AbstractDelimitedFilePageSource<Handle, ByteDelimitedRecordReader.Record> {
 
         private PageSource(
                 ConnectorSession session,
@@ -168,20 +168,20 @@ public final class TextTableFunction extends AbstractConnectorTableFunction {
         }
 
         @Override
-        protected RecordReadResult<String> readNextRecord() throws IOException {
+        protected RecordReadResult<ByteDelimitedRecordReader.Record> readNextRecord() throws IOException {
             Optional<ByteDelimitedRecordReader.Record> record = readLine();
             if (record.isEmpty()) {
                 return RecordReadResult.finished();
             }
             ByteDelimitedRecordReader.Record textRecord = record.orElseThrow();
-            return RecordReadResult.produce(textRecord.value(charset), textRecord.bytesConsumed());
+            return RecordReadResult.produce(textRecord, textRecord.bytesConsumed());
         }
 
         @Override
-        protected void appendRecord(PageBuilder pageBuilder, String payload) {
+        protected void appendRecord(PageBuilder pageBuilder, ByteDelimitedRecordReader.Record payload) {
             if (!projectedColumns().isEmpty()) {
                 BlockBuilder blockBuilder = pageBuilder.getBlockBuilder(0);
-                TextFormatSupport.writeLine(blockBuilder, VarcharType.VARCHAR, payload);
+                TextFormatSupport.writeLine(blockBuilder, VarcharType.VARCHAR, payload.value(charset));
             }
             pageBuilder.declarePosition();
         }

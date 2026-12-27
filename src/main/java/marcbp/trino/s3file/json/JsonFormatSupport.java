@@ -1,5 +1,7 @@
 package marcbp.trino.s3file.json;
 
+import com.fasterxml.jackson.core.JsonGenerationException;
+import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.JsonToken;
@@ -14,9 +16,11 @@ import io.trino.spi.type.BooleanType;
 import io.trino.spi.type.DoubleType;
 import io.trino.spi.type.Type;
 import io.trino.spi.type.VarcharType;
+import marcbp.trino.s3file.file.ByteDelimitedRecordReader;
 
 import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.StringWriter;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -101,14 +105,39 @@ public final class JsonFormatSupport {
     }
 
     public static Object[] parseRecord(
-            byte[] jsonBytes,
+            ByteDelimitedRecordReader.Record line,
             Charset charset,
             String path,
             Map<String, Integer> columnIndexes,
             JsonTableFunction.JsonSchema schema,
             boolean[] required) {
+        try {
+            try {
+                return parseRecord(line, charset, path, columnIndexes, schema, required, true);
+            }
+            catch (JsonGenerationException e) {
+                // Duplicate keys need the tree model's last-value-wins semantics.
+                return parseRecord(line, charset, path, columnIndexes, schema, required, false);
+            }
+        }
+        catch (JsonProcessingException e) {
+            throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "Invalid JSON content in " + path, e);
+        }
+        catch (IOException e) {
+            throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "Failed to read JSON content in " + path, e);
+        }
+    }
+
+    private static Object[] parseRecord(
+            ByteDelimitedRecordReader.Record line,
+            Charset charset,
+            String path,
+            Map<String, Integer> columnIndexes,
+            JsonTableFunction.JsonSchema schema,
+            boolean[] required,
+            boolean streamNested) throws IOException {
         boolean explicit = schema.declared();
-        try (JsonParser parser = newParser(jsonBytes, charset)) {
+        try (JsonParser parser = newParser(line, charset)) {
             if (parser.nextToken() != JsonToken.START_OBJECT) {
                 throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "JSON row must be an object in " + path);
             }
@@ -129,7 +158,9 @@ public final class JsonFormatSupport {
                     continue;
                 }
                 ColumnType type = explicit ? ColumnType.VARCHAR : schema.columnTypes().get(index);
-                Object value = type.read(parser, valueToken);
+                Object value = streamNested && type == ColumnType.VARCHAR && valueToken != null && valueToken.isStructStart()
+                        ? copyStructure(parser)
+                        : type.read(parser, valueToken);
                 if (value == null && valueToken != JsonToken.VALUE_NULL) {
                     throw new TrinoException(INVALID_FUNCTION_ARGUMENT,
                             "Incompatible JSON type for field '" + fieldName + "' in " + path + ": expected " + type);
@@ -144,19 +175,22 @@ public final class JsonFormatSupport {
             }
             return values;
         }
-        catch (JsonProcessingException e) {
-            throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "Invalid JSON content in " + path, e);
-        }
-        catch (IOException e) {
-            throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "Failed to read JSON content in " + path, e);
-        }
     }
 
-    private static JsonParser newParser(byte[] jsonBytes, Charset charset) throws IOException {
-        if (StandardCharsets.UTF_8.equals(charset)) {
-            return OBJECT_MAPPER.getFactory().createParser(jsonBytes);
+    private static String copyStructure(JsonParser parser) throws IOException {
+        var output = new StringWriter();
+        try (var generator = OBJECT_MAPPER.getFactory().createGenerator(output)) {
+            generator.enable(JsonGenerator.Feature.STRICT_DUPLICATE_DETECTION);
+            generator.copyCurrentStructure(parser);
         }
-        return OBJECT_MAPPER.getFactory().createParser(new String(jsonBytes, charset));
+        return output.toString();
+    }
+
+    private static JsonParser newParser(ByteDelimitedRecordReader.Record line, Charset charset) throws IOException {
+        if (StandardCharsets.UTF_8.equals(charset)) {
+            return OBJECT_MAPPER.getFactory().createParser(line.buffer(), line.offset(), line.length());
+        }
+        return OBJECT_MAPPER.getFactory().createParser(line.value(charset));
     }
 
     private static ColumnType inferColumnType(JsonNode node) {

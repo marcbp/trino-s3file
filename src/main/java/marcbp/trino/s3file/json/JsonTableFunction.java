@@ -245,7 +245,7 @@ public final class JsonTableFunction extends AbstractConnectorTableFunction {
                 return RecordReadResult.skip(lineBytes);
             }
             try {
-                Object[] values = JsonFormatSupport.parseRecord(lineRecord.valueBytes(), charset,
+                Object[] values = JsonFormatSupport.parseRecord(lineRecord, charset,
                         split.object().path(), columnIndexes, handle.schema(), requiredColumns());
                 return new RecordReadResult.Produce<>(values, lineBytes,
                         capturesRaw() ? () -> lineRecord.value(charset) : null);

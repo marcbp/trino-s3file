@@ -231,6 +231,8 @@ class JsonTableFunctionTest {
         when(sessionClient.openStream(eq(PATH), eq(0L), any(), any(), any())).thenAnswer(invocation ->
                 stream("""
                         {"event_id":1,"meta":{"source":"app","tags":["a","b"]}}
+                        {"event_id":2,"meta":{"a":1,"a":2,"values":[1.00,2e2]}}
+                        {"event_id":3,"meta":[1.00,2e2,123456789012345678901234]}
                         """, StandardCharsets.UTF_8));
 
         JsonTableFunction.Handle handle = handle(
@@ -246,7 +248,9 @@ class JsonTableFunctionTest {
                 List.of(new S3FileColumnHandle("meta", 1)));
         SourcePage page = nextPage(pageSource);
 
-        assertEquals(1, page.getPositionCount());
+        assertEquals(3, page.getPositionCount());
+        assertEquals("{\"a\":2,\"values\":[1.0,200.0]}", VarcharType.VARCHAR.getObjectValue(page.getBlock(0), 1).toString());
+        assertEquals("[1.0,200.0,123456789012345678901234]", VarcharType.VARCHAR.getObjectValue(page.getBlock(0), 2).toString());
         assertEquals("{\"source\":\"app\",\"tags\":[\"a\",\"b\"]}", VarcharType.createUnboundedVarcharType().getObjectValue(page.getBlock(0), 0).toString());
     }
 

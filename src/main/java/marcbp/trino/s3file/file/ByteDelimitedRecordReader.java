@@ -70,6 +70,14 @@ public final class ByteDelimitedRecordReader implements Closeable {
     }
 
     public Optional<Record> readNext() throws IOException {
+        return readNextView().map(record -> {
+            byte[] copy = Arrays.copyOfRange(record.buffer(), record.offset(), record.offset() + record.length());
+            return new Record(copy, 0, copy.length, record.bytesConsumed(), record.terminated());
+        });
+    }
+
+    // The returned view is valid only until the next read.
+    Optional<Record> readNextView() throws IOException {
         int scanned = 0;
         while (true) {
             int end = findDelimiter(start + scanned);
@@ -125,11 +133,13 @@ public final class ByteDelimitedRecordReader implements Closeable {
     private Record record(int contentEnd, int end, boolean terminated) {
         long consumed = (long) (end - start) + bomBytes;
         bomBytes = 0;
-        byte[] content = recordCharset.equals(charset)
-                ? Arrays.copyOfRange(buffer, start, contentEnd)
-                : new String(buffer, start, contentEnd - start, recordCharset).getBytes(charset);
+        int offset = start;
         start = end;
-        return new Record(content, consumed, terminated);
+        if (recordCharset.equals(charset)) {
+            return new Record(buffer, offset, contentEnd - offset, consumed, terminated);
+        }
+        byte[] content = new String(buffer, offset, contentEnd - offset, recordCharset).getBytes(charset);
+        return new Record(content, 0, content.length, consumed, terminated);
     }
 
     private static boolean endsWith(byte[] value, int length, byte[] suffix) {
@@ -156,19 +166,19 @@ public final class ByteDelimitedRecordReader implements Closeable {
         input.close();
     }
 
-    public record Record(byte[] valueBytes, long bytesConsumed, boolean terminated) {
+    public record Record(byte[] buffer, int offset, int length, long bytesConsumed, boolean terminated) {
         public Record {
-            requireNonNull(valueBytes, "valueBytes is null");
+            java.util.Objects.checkFromIndexSize(offset, length, buffer.length);
         }
 
         public String value(Charset charset) {
-            return new String(valueBytes, charset);
+            return new String(buffer, offset, length, charset);
         }
 
         public boolean isBlank(Charset charset) {
             if (StandardCharsets.UTF_8.equals(charset)) {
-                for (byte valueByte : valueBytes) {
-                    if (!isJsonWhitespace(valueByte)) {
+                for (int i = offset; i < offset + length; i++) {
+                    if (!isJsonWhitespace(buffer[i])) {
                         return false;
                     }
                 }

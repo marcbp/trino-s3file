@@ -5,7 +5,7 @@
 
 A Trino connector for ad-hoc exploration, validation, or lightweight ingestion of JSON/CSV/TXT/XML S3 object files:
 
-- **Schema on read** — infer columns or declare their names and SQL types.
+- **Schema on read**: infer columns or explicitly declare their names and SQL types.
 - **Parameterized table functions**: pass parsing tweaks per query without redeploying.
 - **Distributed processing**: workers stream byte ranges concurrently so oversized files stay readable.
 - **Compressed reads**: stream compressed files and distribute multi-file reads across workers.

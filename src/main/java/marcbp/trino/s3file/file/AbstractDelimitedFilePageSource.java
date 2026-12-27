@@ -88,7 +88,7 @@ public abstract class AbstractDelimitedFilePageSource<H extends BaseTextFileHand
     protected void afterSourceOpened() throws IOException {}
 
     protected final Optional<ByteDelimitedRecordReader.Record> readLine() throws IOException {
-        return recordReader.readNext();
+        return recordReader.readNextView();
     }
 
     @Override
