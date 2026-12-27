@@ -14,9 +14,9 @@
         <trino.version>484</trino.version>
         <maven.compiler.release>25</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <airlift.log.version>451</airlift.log.version>
-        <aws-sdk.version>2.55.11</aws-sdk.version>
-        <jackson.version>2.22.3</jackson.version>
+        <airlift.log.version>467</airlift.log.version>
+        <aws-sdk.version>2.61.7</aws-sdk.version>
+        <jackson.version>2.23.1</jackson.version>
         <skipUnitTests>false</skipUnitTests>
     </properties>
 
@@ -99,7 +99,7 @@
         <dependency>
             <groupId>com.github.luben</groupId>
             <artifactId>zstd-jni</artifactId>
-            <version>1.5.7-24</version>
+            <version>1.6.0-3</version>
         </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>
@@ -110,7 +110,7 @@
         <dependency>
             <groupId>org.mockito</groupId>
             <artifactId>mockito-core</artifactId>
-            <version>5.24.0</version>
+            <version>5.25.0</version>
             <scope>test</scope>
         </dependency>
         <dependency>
@@ -150,7 +150,7 @@
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
-                <version>3.6.0</version>
+                <version>3.7.0</version>
                 <configuration>
                     <skipTests>${skipUnitTests}</skipTests>
                     <argLine>--add-modules=jdk.incubator.vector</argLine>
@@ -171,7 +171,7 @@
                     <plugin>
                         <groupId>org.codehaus.mojo</groupId>
                         <artifactId>build-helper-maven-plugin</artifactId>
-                        <version>3.6.2</version>
+                        <version>3.9.0</version>
                         <executions>
                             <execution>
                                 <id>add-integration-test-sources</id>
@@ -204,7 +204,7 @@
                     <plugin>
                         <groupId>org.apache.maven.plugins</groupId>
                         <artifactId>maven-failsafe-plugin</artifactId>
-                        <version>3.6.0</version>
+                        <version>3.7.0</version>
                         <configuration>
                             <useModulePath>false</useModulePath>
                             <includes>
