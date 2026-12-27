@@ -23,7 +23,9 @@ public record S3Glob(String bucket, String prefix, PathMatcher matcher) {
         String key = location.key();
         PathMatcher matcher;
         try {
-            matcher = FileSystems.getDefault().getPathMatcher("glob:" + key);
+            // Make a whole **/ segment optional, including at the bucket root.
+            String pattern = key.replaceAll("(^|(?<=/))\\*\\*/", "{,**/}");
+            matcher = FileSystems.getDefault().getPathMatcher("glob:" + pattern);
         }
         catch (PatternSyntaxException e) {
             throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "Invalid S3 glob: " + e.getDescription(), e);

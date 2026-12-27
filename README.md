@@ -347,10 +347,10 @@ All `load` functions accept JDK glob patterns in `path`, using Unix paths (the b
 
 ```sql
 SELECT _path, id
-FROM TABLE(s3file.json.load(path => 's3://mybucket/events/{,**/}*.jsonl'));
+FROM TABLE(s3file.json.load(path => 's3://mybucket/events/**/*.jsonl'));
 ```
 
-- `*` and `?` match within one path segment; `**` crosses `/`. Use `events/{,**/}*.jsonl` to include both direct children and subfolders; `events/**/*.jsonl` requires a subfolder. Classes (`[a-z]`), alternatives (`{csv,txt}`), and backslash escapes are supported; nested alternatives are not. Keys are matched verbatim, preserving consecutive `/`.
+- `*` and `?` match within one path segment; `**` crosses `/`. Use `events/**/*.jsonl` to include both direct children and subfolders. Classes (`[a-z]`), alternatives (`{csv,txt}`), and backslash escapes are supported; nested alternatives are not. Keys are matched verbatim, preserving consecutive `/`.
 - Set `glob => false` (default `true`) to read one exact S3 key, preserving special characters and backslashes without escaping.
 - `_path` contains the source S3 path. Rename it with `path_column => 'source_file'` or disable it with `path_column => ''`.
 - For text formats without an explicit schema, one schema is inferred from the first usable file in key order, skipping empty files, then applied to all files without merging. Missing JSON/XML fields become NULL. Incompatible rows follow `on_error`.

@@ -17,9 +17,10 @@ class S3GlobTest {
     }
 
     @Test
-    void doubleStarCrossesSeparatorsButDoesNotRemoveThem() {
+    void doubleStarDirectoryMatchesZeroOrMoreLevels() {
         var recursive = S3Glob.parse("s3://bucket/events/**/*.jsonl", true);
-        assertFalse(recursive.matches("events/direct.jsonl"));
+        assertTrue(recursive.matches("events/direct.jsonl"));
+        assertTrue(S3Glob.parse("s3://bucket/**/*.jsonl", true).matches("direct.jsonl"));
         assertTrue(recursive.matches("events/nested/file.jsonl"));
         assertTrue(recursive.matches("events/a/b/file.jsonl"));
         assertTrue(S3Glob.parse("s3://bucket/events/**.jsonl", true).matches("events/direct.jsonl"));

@@ -501,7 +501,7 @@ class ReadmeExamplesIT {
         String extension = format.equals("json") ? "jsonl" : format;
         String id = format.equals("txt") ? "CAST(split_part(line, '|', 1) AS bigint)" : "CAST(id AS bigint)";
         var rows = environment.query("SELECT _path, count(*), count(DISTINCT " + id + "), sum(" + id + ") "
-                + "FROM TABLE(s3file." + format + ".load(path => 's3://mybucket/multi/{,**/}*." + extension
+                + "FROM TABLE(s3file." + format + ".load(path => 's3://mybucket/multi/**/*." + extension
                 + "', split_size_mb => 1)) GROUP BY 1 ORDER BY 1");
         assertEquals(List.of(
                 List.of("s3://mybucket/multi/a." + extension, "25000", "25000", "312512500"),
