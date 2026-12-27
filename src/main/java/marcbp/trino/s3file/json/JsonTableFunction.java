@@ -248,14 +248,14 @@ public final class JsonTableFunction extends AbstractConnectorTableFunction {
             if (lineRecord.isBlank(charset)) {
                 return RecordReadResult.skip(lineBytes);
             }
-            String raw = handle.scan().capture() ? lineRecord.value(charset) : null;
             try {
                 Object[] values = JsonFormatSupport.parseRecord(lineRecord.valueBytes(), charset,
-                        split.object().path(), columnIndexes, handle.schema());
-                return new RecordReadResult.Produce<>(values, lineBytes, raw);
+                        split.object().path(), columnIndexes, handle.schema(), requiredColumns);
+                return new RecordReadResult.Produce<>(values, lineBytes,
+                        handle.scan().capture() ? () -> lineRecord.value(charset) : null);
             }
             catch (TrinoException e) {
-                return new RecordReadResult.Reject<>(e, lineBytes, raw);
+                return new RecordReadResult.Reject<>(e, lineBytes, handle.scan().capture() ? lineRecord.value(charset) : null);
             }
         }
 

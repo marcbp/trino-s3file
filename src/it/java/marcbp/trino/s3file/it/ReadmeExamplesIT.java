@@ -67,6 +67,24 @@ class ReadmeExamplesIT {
     }
 
     @Test
+    void capturePreservesTheEntireMultilineCsvRecord() throws Exception {
+        assertEquals(List.of(List.of("1;\"hello\nfrom two physical lines\"")), environment.query("""
+                SELECT json_extract_scalar(_errors, '$.raw')
+                FROM TABLE(s3file.csv.load(path => 's3://mybucket/multiline.csv', multiline => 'true',
+                    columns => DESCRIPTOR(id BIGINT, comment VARCHAR(5)), on_error => 'capture'))
+                WHERE _errors IS NOT NULL
+                """));
+    }
+
+    @Test
+    void unprojectedJsonFieldsStillEnforceDeclaredLength() throws Exception {
+        assertEquals(List.of(List.of("2")), environment.query("""
+                SELECT id FROM TABLE(s3file.json.load(path => 's3://mybucket/reject/rows.jsonl',
+                    columns => DESCRIPTOR(id BIGINT, amount VARCHAR(3)), on_error => 'skip'))
+                """));
+    }
+
+    @Test
     void explicitCsvColumnsUsePositionsAndSkipTheHeader() throws Exception {
         assertEquals(List.of(List.of("25", "André", "bigint")), environment.query("""
                 SELECT years, first_name, typeof(employee_id)

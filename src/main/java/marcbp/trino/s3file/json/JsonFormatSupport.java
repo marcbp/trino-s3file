@@ -105,7 +105,8 @@ public final class JsonFormatSupport {
             Charset charset,
             String path,
             Map<String, Integer> columnIndexes,
-            JsonTableFunction.JsonSchema schema) {
+            JsonTableFunction.JsonSchema schema,
+            boolean[] required) {
         boolean explicit = !schema.declaredTypes().isEmpty();
         try (JsonParser parser = newParser(jsonBytes, charset)) {
             if (parser.nextToken() != JsonToken.START_OBJECT) {
@@ -120,12 +121,12 @@ public final class JsonFormatSupport {
                 String fieldName = parser.currentName();
                 JsonToken valueToken = parser.nextToken();
                 Integer index = columnIndexes.get(fieldName);
-                if (index == null && explicit) {
+                if (index == null && !explicit) {
+                    throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "Unexpected JSON field '" + fieldName + "' in " + path);
+                }
+                if (index == null || !required[index]) {
                     parser.skipChildren();
                     continue;
-                }
-                if (index == null) {
-                    throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "Unexpected JSON field '" + fieldName + "' in " + path);
                 }
                 ColumnType type = explicit ? ColumnType.VARCHAR : schema.columnTypes().get(index);
                 Object value = type.read(parser, valueToken);

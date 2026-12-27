@@ -263,7 +263,7 @@ public final class XmlFormatSupport {
                             return new RecordReadResult.Reject<>(new TrinoException(INVALID_FUNCTION_ARGUMENT,
                                     "Unable to project XML row because it contains unsupported structure"), 0, raw);
                         }
-                        return new RecordReadResult.Produce<>(values, 0, raw);
+                        return RecordReadResult.produce(values, 0, raw);
                     }
 
                     ElementFrame frame = frames.pop();

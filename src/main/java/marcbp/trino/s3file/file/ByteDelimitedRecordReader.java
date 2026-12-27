@@ -27,7 +27,7 @@ public final class ByteDelimitedRecordReader implements Closeable {
     private int pendingFirst = -1;
     private int pendingSecond = -1;
     private int bomBytes;
-    private final boolean trimCarriageReturnBeforeLineFeed;
+    private final byte[] carriageReturn;
 
     public ByteDelimitedRecordReader(
             InputStream input,
@@ -61,7 +61,8 @@ public final class ByteDelimitedRecordReader implements Closeable {
         if (this.delimiter.length == 0) {
             throw new IllegalArgumentException("delimiter must not be empty");
         }
-        this.trimCarriageReturnBeforeLineFeed = trimCarriageReturnBeforeLineFeed;
+        carriageReturn = trimCarriageReturnBeforeLineFeed && new String(this.delimiter, encoding).endsWith("\n")
+                ? "\r".getBytes(encoding) : null;
     }
 
     public Optional<Record> readNext() throws IOException {
@@ -75,17 +76,17 @@ public final class ByteDelimitedRecordReader implements Closeable {
             size++;
             if (size % characterWidth == 0 && endsWith(buffer, size, delimiter)) {
                 int contentLength = size - delimiter.length;
-                byte[] content = Arrays.copyOf(buffer, contentLength);
-                content = trimCarriageReturnBeforeLineFeed(content);
-                return Optional.of(record(content, size, true));
+                if (carriageReturn != null && endsWith(buffer, contentLength, carriageReturn)) {
+                    contentLength -= carriageReturn.length;
+                }
+                return Optional.of(record(contentLength, size, true));
             }
         }
 
         if (size == 0) {
             return Optional.empty();
         }
-        byte[] remaining = Arrays.copyOf(buffer, size);
-        return Optional.of(record(remaining, remaining.length, false));
+        return Optional.of(record(size, size, false));
     }
 
     static int characterWidth(Charset charset) {
@@ -102,25 +103,14 @@ public final class ByteDelimitedRecordReader implements Closeable {
         return input.read();
     }
 
-    private Record record(byte[] content, int size, boolean terminated) {
+    private Record record(int length, int size, boolean terminated) {
         long consumed = (long) size + bomBytes;
         bomBytes = 0;
-        // Keep the caller's encoding contract, including little-endian BOM input.
-        if (!recordCharset.equals(charset)) {
-            content = new String(content, recordCharset).getBytes(charset);
-        }
+        // Each record owns its bytes, even after the reader reuses the buffer.
+        byte[] content = recordCharset.equals(charset)
+                ? Arrays.copyOf(buffer, length)
+                : new String(buffer, 0, length, recordCharset).getBytes(charset);
         return new Record(content, consumed, terminated);
-    }
-
-    private byte[] trimCarriageReturnBeforeLineFeed(byte[] content) {
-        if (!trimCarriageReturnBeforeLineFeed || !new String(delimiter, recordCharset).endsWith("\n")) {
-            return content;
-        }
-        byte[] carriageReturn = "\r".getBytes(recordCharset);
-        if (!endsWith(content, content.length, carriageReturn)) {
-            return content;
-        }
-        return Arrays.copyOf(content, content.length - carriageReturn.length);
     }
 
     private static boolean endsWith(byte[] value, int length, byte[] suffix) {
@@ -139,7 +129,7 @@ public final class ByteDelimitedRecordReader implements Closeable {
     // Count this reader and its actual arrays, including buffer growth. The input is
     // accounted by the page source; temporary record builders and returned records are excluded.
     public long getRetainedSizeInBytes() {
-        return INSTANCE_SIZE + sizeOf(buffer) + sizeOf(delimiter);
+        return INSTANCE_SIZE + sizeOf(buffer) + sizeOf(delimiter) + sizeOf(carriageReturn);
     }
 
     @Override
@@ -149,7 +139,7 @@ public final class ByteDelimitedRecordReader implements Closeable {
 
     public record Record(byte[] valueBytes, long bytesConsumed, boolean terminated) {
         public Record {
-            valueBytes = requireNonNull(valueBytes, "valueBytes is null").clone();
+            requireNonNull(valueBytes, "valueBytes is null");
         }
 
         public String value(Charset charset) {

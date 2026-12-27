@@ -24,6 +24,7 @@ import java.nio.charset.Charset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalLong;
+import java.util.function.Supplier;
 
 import static io.airlift.slice.SizeOf.instanceSize;
 import static java.util.Objects.requireNonNull;
@@ -33,6 +34,7 @@ public abstract class AbstractTextFilePageSource<H extends BaseTextFileHandle, T
     private final List<Type> dataTypes;
     private final List<String> dataNames;
     private final Object[] converted;
+    protected final boolean[] requiredColumns;
     private final int errorIndex;
     private final long instanceSize = instanceSize(getClass());
 
@@ -73,8 +75,14 @@ public abstract class AbstractTextFilePageSource<H extends BaseTextFileHandle, T
         this.projectedColumns = outputColumns.stream()
                 .filter(column -> column.getOrdinalPosition() < dataTypes.size())
                 .toList();
+        // Unprojected fields still need validation unless any text is valid.
+        requiredColumns = new boolean[dataTypes.size()];
+        for (int i = 0; i < requiredColumns.length; i++) {
+            requiredColumns[i] = !dataTypes.get(i).equals(VarcharType.VARCHAR);
+        }
         projectedTypes = new ArrayList<>();
         for (var column : this.projectedColumns) {
+            requiredColumns[column.getOrdinalPosition()] = true;
             projectedTypes.add(dataTypes.get(column.getOrdinalPosition()));
         }
         errorIndex = handle.scan().capture() && outputColumns.stream()
@@ -87,7 +95,9 @@ public abstract class AbstractTextFilePageSource<H extends BaseTextFileHandle, T
 
     protected final void appendTextColumns(PageBuilder page, Object[] values) {
         for (int i = 0; i < dataTypes.size(); i++) {
-            converted[i] = DeclaredColumns.convert(dataTypes.get(i), (String) values[i], dataNames.get(i), split.object().path());
+            if (requiredColumns[i]) {
+                converted[i] = DeclaredColumns.convert(dataTypes.get(i), (String) values[i], dataNames.get(i), split.object().path());
+            }
         }
         for (int i = 0; i < projectedColumns.size(); i++) {
             int index = projectedColumns.get(i).getOrdinalPosition();
@@ -212,7 +222,7 @@ public abstract class AbstractTextFilePageSource<H extends BaseTextFileHandle, T
                             }
                         }
                         catch (DeclaredColumns.InvalidValue e) {
-                            if (!reject(pageBuilder, "INVALID_VALUE", e.column, produced.raw(), e)) {
+                            if (!reject(pageBuilder, "INVALID_VALUE", e.column, produced.rawText(), e)) {
                                 continue;
                             }
                         }
@@ -319,13 +329,21 @@ public abstract class AbstractTextFilePageSource<H extends BaseTextFileHandle, T
             return new Produce<>(payload, bytesConsumed, null);
         }
 
+        static <T> RecordReadResult<T> produce(T payload, long bytesConsumed, String raw) {
+            return new Produce<>(payload, bytesConsumed, raw == null ? null : () -> raw);
+        }
+
         record End<T>() implements RecordReadResult<T> {}
 
         record Skip<T>(long bytesConsumed) implements RecordReadResult<T> {}
 
         record Reject<T>(TrinoException failure, long bytesConsumed, String raw) implements RecordReadResult<T> {}
 
-        record Produce<T>(T payload, long bytesConsumed, String raw) implements RecordReadResult<T> {
+        record Produce<T>(T payload, long bytesConsumed, Supplier<String> raw) implements RecordReadResult<T> {
+            String rawText() {
+                return raw == null ? null : raw.get();
+            }
+
             public Produce {
                 payload = requireNonNull(payload, "payload is null");
             }

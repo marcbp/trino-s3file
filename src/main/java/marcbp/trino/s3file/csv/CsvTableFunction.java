@@ -23,7 +23,6 @@ import io.trino.spi.type.VarcharType;
 import marcbp.trino.s3file.S3FileColumnHandle;
 import marcbp.trino.s3file.file.AbstractDelimitedFilePageSource;
 import marcbp.trino.s3file.file.BaseTextFileHandle;
-import marcbp.trino.s3file.file.ByteDelimitedRecordReader;
 import marcbp.trino.s3file.file.DeclaredColumns;
 import marcbp.trino.s3file.file.FileSelection;
 import marcbp.trino.s3file.file.FileSplit;
@@ -36,10 +35,10 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.Charset;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 import static java.util.Objects.requireNonNull;
 import static marcbp.trino.s3file.util.TableFunctionArguments.columnsArgumentSpecification;
@@ -269,63 +268,62 @@ public final class CsvTableFunction extends AbstractConnectorTableFunction {
         }
 
         private RecordReadResult<String[]> readCsvRecord(boolean header) throws IOException {
-            long bytesConsumed = 0;
-            boolean blank = true;
-            StringBuilder raw = handle.scan().capture() ? new StringBuilder() : null;
-            List<String> values = new ArrayList<>();
-            while (true) {
-                Optional<ByteDelimitedRecordReader.Record> lineRecord = readLine();
-                if (lineRecord.isEmpty()) {
-                    if (parser.isPending()) {
-                        throw new IllegalArgumentException("Unterminated CSV record at end of input");
-                    }
-                    return RecordReadResult.finished();
-                }
-
-                ByteDelimitedRecordReader.Record line = lineRecord.orElseThrow();
-                String value = line.value(charset);
-                if (raw != null) {
-                    if (bytesConsumed > 0) {
-                        raw.append('\n');
-                    }
-                    raw.append(value);
-                }
-                bytesConsumed += line.bytesConsumed();
-                blank &= value.isBlank();
-                String[] parsedValues;
-                try {
-                    parsedValues = handle.options().multiline() ? parser.parseLineMulti(value) : parser.parseLine(value);
-                }
-                catch (IOException e) {
-                    if (handle.options().multiline()) {
-                        throw e;
-                    }
-                    return new RecordReadResult.Reject<>(new TrinoException(StandardErrorCode.INVALID_FUNCTION_ARGUMENT,
-                            "Invalid CSV record in " + split.object().path(), e), bytesConsumed, value);
-                }
-                if (parsedValues != null) {
-                    Collections.addAll(values, parsedValues);
-                }
-                if (!parser.isPending()) {
-                    break;
-                }
+            var record = readLine();
+            if (record.isEmpty()) {
+                return RecordReadResult.finished();
             }
+            var line = record.orElseThrow();
+            long bytesConsumed = line.bytesConsumed();
+            String value = line.value(charset);
+            String raw = handle.scan().capture() ? value : null;
+            boolean blank = value.isBlank();
+            String[] values;
+            try {
+                values = handle.options().multiline() ? parser.parseLineMulti(value) : parser.parseLine(value);
+            }
+            catch (IOException e) {
+                if (handle.options().multiline()) {
+                    throw e;
+                }
+                return new RecordReadResult.Reject<>(new TrinoException(StandardErrorCode.INVALID_FUNCTION_ARGUMENT,
+                        "Invalid CSV record in " + split.object().path(), e), bytesConsumed, raw);
+            }
+
+            // Only a quoted field spanning physical lines needs accumulation.
+            if (parser.isPending()) {
+                var fields = new ArrayList<String>();
+                var text = raw == null ? null : new StringBuilder(raw);
+                Collections.addAll(fields, values);
+                do {
+                    var next = readLine().orElseThrow(() -> new IllegalArgumentException("Unterminated CSV record at end of input"));
+                    String continuation = next.value(charset);
+                    bytesConsumed += next.bytesConsumed();
+                    blank &= continuation.isBlank();
+                    if (text != null) {
+                        text.append('\n').append(continuation);
+                    }
+                    Collections.addAll(fields, parser.parseLineMulti(continuation));
+                }
+                while (parser.isPending());
+                values = fields.toArray(String[]::new);
+                raw = text == null ? null : text.toString();
+            }
+
             if (!header && blank) {
                 return RecordReadResult.skip(bytesConsumed);
             }
             var columns = handle.schema().columns();
             if (header && handle.schema().declaredTypes().isEmpty()
-                    && !values.stream().map(String::trim).toList().equals(columns)) {
+                    && !Arrays.stream(values).map(String::trim).toList().equals(columns)) {
                 throw new TrinoException(StandardErrorCode.INVALID_FUNCTION_ARGUMENT,
                         "CSV header does not match inferred schema in " + split.object().path());
             }
-            String text = raw == null ? null : raw.toString();
-            if (values.size() != columns.size()) {
+            if (values.length != columns.size()) {
                 return new RecordReadResult.Reject<>(new TrinoException(StandardErrorCode.INVALID_FUNCTION_ARGUMENT,
                         "CSV column count does not match schema in " + split.object().path()
-                                + ": expected " + columns.size() + ", got " + values.size()), bytesConsumed, text);
+                                + ": expected " + columns.size() + ", got " + values.length), bytesConsumed, raw);
             }
-            return new RecordReadResult.Produce<>(values.toArray(String[]::new), bytesConsumed, text);
+            return RecordReadResult.produce(values, bytesConsumed, raw);
         }
 
         @Override
