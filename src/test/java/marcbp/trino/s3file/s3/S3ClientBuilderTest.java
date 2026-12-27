@@ -238,7 +238,8 @@ class S3ClientBuilderTest {
 
     @Test
     void concurrentQueriesKeepTheirOwnSessionInInterceptor() throws Exception {
-        configureClient(Map.of("s3.interceptor-class", SessionHeaderInterceptor.class.getName()));
+        configureClient(Map.of("s3.interceptor-class", SessionHeaderInterceptor.class.getName(),
+                "s3.max-connections-per-worker", "2"));
         when(session.getUser()).thenReturn("alice");
         ConnectorSession otherSession = mock(ConnectorSession.class);
         when(otherSession.getQueryId()).thenReturn("query-2");
@@ -264,6 +265,35 @@ class S3ClientBuilderTest {
             finish.countDown();
             assertArrayEquals(new byte[] {'a', 'b', 'c'}, first.get(10, TimeUnit.SECONDS));
             assertArrayEquals(new byte[] {'a', 'b', 'c'}, second.get(10, TimeUnit.SECONDS));
+        }
+        finally {
+            finish.countDown();
+        }
+    }
+
+    @Test
+    void queriesShareTheWorkerConnectionLimit() throws Exception {
+        configureClient(Map.of("s3.interceptor-class", SessionHeaderInterceptor.class.getName(),
+                "s3.connection-acquisition-timeout-s", "10"));
+        when(session.getUser()).thenReturn("alice");
+        var other = mock(ConnectorSession.class);
+        when(other.getQueryId()).thenReturn("query-2");
+        when(other.getUser()).thenReturn("bob");
+        var started = new CountDownLatch(1);
+        var finish = new CountDownLatch(1);
+        holdResponse("/bucket/held.txt", started, finish);
+        try (var first = builder.forSession(session); var second = builder.forSession(other);
+                var stream = first.openStream("s3://bucket/held.txt", 0, null, Optional.empty(), Optional.empty())) {
+            assertTrue(started.await(5, TimeUnit.SECONDS));
+            var waiting = executor.submit(() -> second.readBytes("s3://bucket/data.txt", 0, null, Optional.empty(), Optional.empty()));
+            try {
+                assertThrows(java.util.concurrent.TimeoutException.class, () -> waiting.get(300, TimeUnit.MILLISECONDS));
+            }
+            finally {
+                finish.countDown();
+            }
+            stream.readAllBytes();
+            assertArrayEquals(new byte[] {'a', 'b', 'c'}, waiting.get(5, TimeUnit.SECONDS));
         }
         finally {
             finish.countDown();

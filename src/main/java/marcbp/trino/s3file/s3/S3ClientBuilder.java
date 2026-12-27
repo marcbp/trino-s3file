@@ -13,6 +13,7 @@ import software.amazon.awssdk.core.interceptor.Context;
 import software.amazon.awssdk.core.interceptor.ExecutionAttribute;
 import software.amazon.awssdk.core.interceptor.ExecutionAttributes;
 import software.amazon.awssdk.core.interceptor.ExecutionInterceptor;
+import software.amazon.awssdk.http.SdkHttpClient;
 import software.amazon.awssdk.http.apache5.Apache5HttpClient;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
@@ -39,6 +40,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static java.util.Objects.requireNonNull;
 
@@ -103,11 +105,18 @@ public final class S3ClientBuilder implements Closeable {
 
     private final Logger logger = Logger.get(S3ClientBuilder.class);
     private final S3ClientConfig config;
+    private final SdkHttpClient transport;
+    private final AtomicLong nextCleanupSeconds = new AtomicLong();
     private final ConcurrentHashMap<String, CachedS3Client> clients = new ConcurrentHashMap<>();
     private final AtomicBoolean closed = new AtomicBoolean(false);
 
     public S3ClientBuilder(S3ClientConfig clientConfig) {
         this.config = requireNonNull(clientConfig, "clientConfig is null");
+        // Share connections across queries, keeping interceptors scoped to their session.
+        transport = Apache5HttpClient.builder()
+                .maxConnections(config.maxConnections())
+                .connectionAcquisitionTimeout(config.connectionAcquisitionTimeout())
+                .build();
     }
 
     public SessionClient forSession(ConnectorSession session) {
@@ -122,13 +131,22 @@ public final class S3ClientBuilder implements Closeable {
         if (!closed.compareAndSet(false, true)) {
             return;
         }
-        clients.values().forEach(CachedS3Client::forceClose);
-        clients.clear();
+        try {
+            clients.values().forEach(CachedS3Client::forceClose);
+        }
+        finally {
+            clients.clear();
+            transport.close();
+        }
     }
 
     private CachedS3Client acquire(ConnectorSession session) {
-        evictIdleEntries();
         String queryId = requireNonNull(session.getQueryId(), "queryId is null");
+        long now = System.currentTimeMillis() / 1000L;
+        long next = nextCleanupSeconds.get();
+        if (now >= next && nextCleanupSeconds.compareAndSet(next, now + 30)) {
+            evictIdleEntries(now);
+        }
         var entry = clients.compute(queryId, (id, existing) -> {
             if (existing == null) {
                 return new CachedS3Client(createClient(session));
@@ -145,8 +163,7 @@ public final class S3ClientBuilder implements Closeable {
         return entry;
     }
 
-    private void evictIdleEntries() {
-        long now = System.currentTimeMillis() / 1000L;
+    private void evictIdleEntries(long now) {
         for (var item : clients.entrySet()) {
             var entry = item.getValue();
             if (!entry.isExpired(now, IDLE_EVICTION_DELAY_SECONDS)) {
@@ -211,10 +228,7 @@ public final class S3ClientBuilder implements Closeable {
         builder.serviceConfiguration(S3Configuration.builder()
                 .pathStyleAccessEnabled(config.pathStyleAccess())
                 .build());
-        builder.httpClientBuilder(Apache5HttpClient.builder()
-                .maxConnections(config.maxConnections())
-                .connectionAcquisitionTimeout(config.connectionAcquisitionTimeout()));
-
+        builder.httpClient(transport);
         return builder.build();
     }
 
@@ -261,11 +275,7 @@ public final class S3ClientBuilder implements Closeable {
 
         public InputStream openStream(String s3Uri, long start, Long endExclusive, Optional<String> versionId, Optional<String> eTag) {
             ResponseInputStream<GetObjectResponse> stream = openObjectStream(s3Uri, start, endExclusive, versionId, eTag);
-            logger.info("Opened S3 object %s/%s (versionId=%s, etag=%s)",
-                    S3UriUtils.parse(s3Uri).bucket(),
-                    S3UriUtils.parse(s3Uri).key(),
-                    versionId.orElse("n/a"),
-                    eTag.orElse("n/a"));
+            logger.debug("Opened %s at offset %s", s3Uri, start);
             return new AbortOnCloseInputStream(stream);
         }
 
