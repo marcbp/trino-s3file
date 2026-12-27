@@ -178,7 +178,7 @@ FROM TABLE(
 ```
 
 - `path` (required): exact S3 path or glob selecting CSV files.
-- `delimiter` (optional, default `';'`): single character separator.
+- `delimiter` (optional, default `';'`): single character separator. Set `delimiter => 'auto'` to count unquoted separators in the first record (up to 64 Ki characters). Ties favor semicolon, comma, tab and pipe in that order. The same separator applies to all selected files.
 - `header` (optional, default `true`): when `false`, the first row is treated as data and column names default to `column_1`, `column_2`, …
 - `multiline` (optional, default `false`): allow quoted fields to contain line breaks. Multiline CSV uses one whole-file split because arbitrary byte offsets are not reliable CSV record boundaries.
 - `encoding` (optional, default `'UTF-8'`): character set for decoding the file.

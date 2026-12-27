@@ -147,6 +147,14 @@ class ReadmeExamplesIT {
     }
 
     @Test
+    void csvAutoDetectsTheDelimiterWithAndWithoutDeclaredColumns() throws Exception {
+        String from = " FROM TABLE(s3file.csv.load(path => 's3://mybucket/auto/pipe.csv', delimiter => 'auto'";
+        assertEquals(List.of(List.of("Alice")), environment.query("SELECT name" + from + "))"));
+        assertEquals(List.of(List.of("2")), environment.query("SELECT id + 1" + from
+                + ", columns => DESCRIPTOR(id BIGINT, name VARCHAR)))"));
+    }
+
+    @Test
     void explicitCsvColumnsUsePositionsAndSkipTheHeader() throws Exception {
         assertEquals(List.of(List.of("25", "André", "bigint")), environment.query("""
                 SELECT years, first_name, typeof(employee_id)

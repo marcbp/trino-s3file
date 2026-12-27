@@ -14,6 +14,16 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class CsvFormatSupportTest {
 
     @Test
+    void autoDelimiterIgnoresQuotedSeparatorsAndRewindsTheReader() throws Exception {
+        for (String separator : List.of(";", ",", "\t", "|")) {
+            String line = "\"a,,,;;;|||\"" + separator + "b";
+            var reader = new BufferedReader(new StringReader(line));
+            assertEquals(separator.charAt(0), CsvFormatSupport.detectDelimiter(reader));
+            assertEquals(line, reader.readLine());
+        }
+    }
+
+    @Test
     void inferColumnNamesWithHeader() {
         BufferedReader reader = new BufferedReader(new StringReader(" first ; second ; third \n"));
 

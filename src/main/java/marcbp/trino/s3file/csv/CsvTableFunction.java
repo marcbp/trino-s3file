@@ -3,7 +3,6 @@ package marcbp.trino.s3file.csv;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.opencsv.CSVParser;
-import io.airlift.log.Logger;
 import io.airlift.slice.Slices;
 import io.trino.spi.PageBuilder;
 import io.trino.spi.StandardErrorCode;
@@ -65,7 +64,6 @@ public final class CsvTableFunction extends AbstractConnectorTableFunction {
     private final S3ClientBuilder s3ClientBuilder;
     private final int defaultSplitSizeBytes;
     private final PageSettings pageSettings;
-    private final Logger logger = Logger.get(CsvTableFunction.class);
 
     public CsvTableFunction(S3ClientBuilder s3ClientBuilder) {
         this(s3ClientBuilder, S3ClientConfig.DEFAULT_SPLIT_SIZE_BYTES, PageSettings.DEFAULT);
@@ -121,44 +119,35 @@ public final class CsvTableFunction extends AbstractConnectorTableFunction {
         Charset charset = resolveEncoding(arguments);
         int splitSizeBytes = resolveSplitSizeBytes(arguments, defaultSplitSizeBytes);
 
-        char delimiter = resolveDelimiter(arguments);
-
-        logger.info("Analyzing load table function for path %s with delimiter %s", s3Path, delimiter);
-        boolean headerPresent = optionalBoolean(arguments, "HEADER", true);
+        String delimiter = optionalString(arguments, DELIMITER_ARGUMENT, ";");
+        boolean auto = delimiter.equalsIgnoreCase("auto");
+        if (!auto && delimiter.length() != 1) {
+            throw new TrinoException(StandardErrorCode.INVALID_FUNCTION_ARGUMENT, "DELIMITER must be a single character or 'auto'");
+        }
+        boolean header = optionalBoolean(arguments, "HEADER", true);
         boolean multiline = optionalBoolean(arguments, MULTILINE_ARGUMENT, false);
-        logger.info("Header present: %s", headerPresent);
-
-        List<String> columnNames;
-        FileSelection selection;
-        try (S3ClientBuilder.SessionClient s3 = s3ClientBuilder.forSession(session)) {
-            selection = FileSelection.resolve(s3, s3Path, arguments);
-            columnNames = declared.names().isEmpty()
-                    ? selection.infer(s3, charset, (reader, object) ->
-                            CsvFormatSupport.inferColumnNames(reader, object.path(), delimiter, headerPresent, multiline))
-                    : declared.names();
+        var scan = new ScanSettings(splitSizeBytes, pageSettings, charset.name(), mode);
+        try (var s3 = s3ClientBuilder.forSession(session)) {
+            var selection = FileSelection.resolve(s3, s3Path, arguments);
+            if (!auto && !declared.names().isEmpty()) {
+                return new Handle(selection, scan, new CsvSchema(declared.names(), declared.types()),
+                        new CsvOptions(delimiter.charAt(0), header, multiline)).analysis();
+            }
+            return selection.infer(s3, charset, (reader, object) -> {
+                char separator = auto ? CsvFormatSupport.detectDelimiter(reader) : delimiter.charAt(0);
+                var names = declared.names().isEmpty()
+                        ? CsvFormatSupport.inferColumnNames(reader, object.path(), separator, header, multiline)
+                        : declared.names();
+                if (names == null) {
+                    return null;
+                }
+                return new Handle(selection, scan, new CsvSchema(names, declared.types()),
+                        new CsvOptions(separator, header, multiline)).analysis();
+            });
         }
         catch (IOException e) {
-            logger.error(e, "Failed to infer column names for %s", s3Path);
-            throw new UncheckedIOException("Failed to infer column names", e);
+            throw new UncheckedIOException("Failed to inspect CSV data in " + s3Path, e);
         }
-        logger.info("Detected %s columns: %s", columnNames.size(), columnNames);
-
-        Handle handle = new Handle(
-                selection,
-                new ScanSettings(splitSizeBytes, pageSettings, charset.name(), mode),
-                new CsvSchema(columnNames, declared.types()),
-                new CsvOptions(delimiter, headerPresent, multiline));
-        return handle.analysis();
-    }
-
-    private static char resolveDelimiter(Map<String, Argument> arguments) {
-        String delimiter = optionalString(arguments, DELIMITER_ARGUMENT, ";");
-        if (delimiter.length() != 1) {
-            throw new TrinoException(
-                    StandardErrorCode.INVALID_FUNCTION_ARGUMENT,
-                    "DELIMITER must be a single character");
-        }
-        return delimiter.charAt(0);
     }
 
     public ConnectorPageSource createPageSource(ConnectorSession session, Handle handle, FileSplit split, List<S3FileColumnHandle> columns) {

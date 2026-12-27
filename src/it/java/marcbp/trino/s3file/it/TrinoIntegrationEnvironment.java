@@ -170,6 +170,7 @@ final class TrinoIntegrationEnvironment implements AutoCloseable {
         putObject("reject/structure.xml", "<rows><row><id>1</id></row><row><id><x>2</x></id></row><row><id>3</id></row></rows>");
         putObject("reject/width.csv", "id;name\n1;one\n2\n3;three\n");
         putObject("data.csv", CSV_DATA);
+        putObject("auto/pipe.csv", "id|name\n1|Alice\n");
         putObject("data.jsonl", JSON_DATA);
         putObject("data.txt", TXT_DATA);
         putObject("data.xml", XML_DATA);

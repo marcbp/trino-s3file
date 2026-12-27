@@ -18,6 +18,42 @@ import static java.util.Objects.requireNonNull;
 public final class CsvFormatSupport {
     private CsvFormatSupport() {}
 
+    static char detectDelimiter(BufferedReader reader) throws IOException {
+        // Bound read-ahead even for unterminated quoted records. Reuse this stream for schema inference.
+        int limit = 64 * 1024;
+        reader.mark(limit + 1);
+        String candidates = ";,\t|";
+        int[] counts = new int[candidates.length()];
+        boolean quoted = false;
+        for (int i = 0; i < limit; i++) {
+            int c = reader.read();
+            if (c == -1 || (!quoted && (c == '\n' || c == '\r'))) {
+                break;
+            }
+            if (c == '"') {
+                quoted = !quoted;
+            }
+            else if (quoted && c == '\\') {
+                reader.read();
+                i++;
+            }
+            else if (!quoted) {
+                int index = candidates.indexOf(c);
+                if (index >= 0) {
+                    counts[index]++;
+                }
+            }
+        }
+        reader.reset();
+        int best = 0;
+        for (int i = 1; i < counts.length; i++) {
+            if (counts[i] > counts[best]) {
+                best = i;
+            }
+        }
+        return candidates.charAt(best);
+    }
+
     public static List<String> inferColumnNames(
             BufferedReader reader,
             String sourceDescription,
