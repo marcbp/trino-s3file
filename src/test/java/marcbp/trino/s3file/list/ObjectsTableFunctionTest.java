@@ -11,7 +11,6 @@ import io.trino.spi.function.table.ScalarArgument;
 import io.trino.spi.function.table.TableFunctionAnalysis;
 import io.trino.spi.type.BigintType;
 import io.trino.spi.type.TimestampWithTimeZoneType;
-import io.trino.spi.type.BooleanType;
 import io.trino.spi.type.VarcharType;
 import marcbp.trino.s3file.S3FileColumnHandle;
 import marcbp.trino.s3file.s3.S3ClientBuilder;
@@ -57,8 +56,7 @@ class ObjectsTableFunctionTest {
     void analyzeBuildsObjectListingDescriptor() {
         Map<String, Argument> arguments = Map.of(
                 "PATH", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice("s3://" + BUCKET + "/" + PREFIX)),
-                "RECURSIVE_LISTING", new ScalarArgument(BooleanType.BOOLEAN, false),
-                "INCLUDE_PREFIXES", new ScalarArgument(BooleanType.BOOLEAN, true)
+                "MODE", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice("directory"))
         );
 
         TableFunctionAnalysis analysis = function.analyze(
@@ -83,8 +81,7 @@ class ObjectsTableFunctionTest {
 
         ObjectsTableFunction.Handle handle = (ObjectsTableFunction.Handle) analysis.getHandle();
         assertEquals("s3://bucket/data/", handle.path());
-        assertFalse(handle.recursive());
-        assertTrue(handle.includePrefixes());
+        assertEquals(ObjectsTableFunction.Mode.DIRECTORY, handle.mode());
         assertEquals(List.of("path", "bucket", "key", "name", "parent", "size", "last_modified", "etag", "type"), handle.columnNames());
         assertEquals(9, handle.resolveColumnTypes().size());
     }
@@ -116,8 +113,7 @@ class ObjectsTableFunctionTest {
                 new ConnectorTransactionHandle() {},
                 Map.of(
                         "PATH", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice("s3://" + BUCKET + "/" + PREFIX)),
-                        "RECURSIVE_LISTING", new ScalarArgument(BooleanType.BOOLEAN, false),
-                        "INCLUDE_PREFIXES", new ScalarArgument(BooleanType.BOOLEAN, true)
+                        "MODE", new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice("directory"))
                 ),
                 null).getHandle();
 
@@ -166,7 +162,7 @@ class ObjectsTableFunctionTest {
                         "bucket", "last.txt", 12, Optional.empty(), Optional.empty())),
                         List.of(), Optional.empty()));
         ConnectorPageSource source = function.createPageSource(mock(ConnectorSession.class),
-                new ObjectsTableFunction.Handle("s3://bucket", true, true, false), ListingSplit.INSTANCE,
+                new ObjectsTableFunction.Handle("s3://bucket", true, ObjectsTableFunction.Mode.RECURSIVE), ListingSplit.INSTANCE,
                 List.of(new S3FileColumnHandle("key", 2)));
 
         SourcePage page = nextPage(source);

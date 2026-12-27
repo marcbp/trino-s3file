@@ -450,9 +450,15 @@ class ReadmeExamplesIT {
                 SELECT key, type
                 FROM TABLE(s3file.list.objects(
                     path => 's3://mybucket/listing/',
-                    recursive_listing => false, include_prefixes => true
+                    mode => 'directory'
                 ))
                 ORDER BY key
+                """));
+        assertEquals(List.of(List.of("listing/direct.txt")), environment.query("""
+                SELECT key FROM TABLE(s3file.list.objects(path => 's3://mybucket/listing/', mode => 'objects'))
+                """));
+        assertEquals(List.of(List.of("listing/direct.txt"), List.of("listing/nested/child.txt")), environment.query("""
+                SELECT key FROM TABLE(s3file.list.objects(path => 's3://mybucket/listing/**/*.txt')) ORDER BY key
                 """));
         assertEquals(List.of(List.of("0")), environment.query("""
                 SELECT count(*) FROM TABLE(s3file.list.objects(

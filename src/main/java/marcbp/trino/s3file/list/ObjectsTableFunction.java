@@ -2,6 +2,7 @@ package marcbp.trino.s3file.list;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import io.airlift.slice.Slices;
 import io.trino.spi.TrinoException;
 import io.trino.spi.connector.ConnectorAccessControl;
 import io.trino.spi.connector.ConnectorPageSource;
@@ -29,11 +30,12 @@ import marcbp.trino.s3file.s3.S3UriUtils;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import static io.trino.spi.StandardErrorCode.INVALID_FUNCTION_ARGUMENT;
 import static java.util.Objects.requireNonNull;
-import static marcbp.trino.s3file.util.TableFunctionArguments.optionalBoolean;
+import static marcbp.trino.s3file.util.TableFunctionArguments.optionalString;
 import static marcbp.trino.s3file.util.TableFunctionArguments.globEnabled;
 import static marcbp.trino.s3file.util.TableFunctionArguments.pathArgumentSpecification;
 import static marcbp.trino.s3file.util.TableFunctionArguments.requirePath;
@@ -44,8 +46,8 @@ import static marcbp.trino.s3file.util.TableFunctionArguments.requirePath;
 public final class ObjectsTableFunction extends AbstractConnectorTableFunction {
     public static final String CANONICAL_SCHEMA = "list";
     public static final String CANONICAL_NAME = "objects";
-    private static final String RECURSIVE_ARGUMENT = "RECURSIVE_LISTING";
-    private static final String INCLUDE_PREFIXES_ARGUMENT = "INCLUDE_PREFIXES";
+    enum Mode { RECURSIVE, OBJECTS, DIRECTORY }
+
     private static final List<String> COLUMN_NAMES = List.of(
             "path",
             "bucket",
@@ -80,17 +82,9 @@ public final class ObjectsTableFunction extends AbstractConnectorTableFunction {
                 CANONICAL_NAME,
                 List.of(
                         pathArgumentSpecification(),
-                        ScalarArgumentSpecification.builder().name("GLOB").type(BooleanType.BOOLEAN).defaultValue(true).build(),
-                        ScalarArgumentSpecification.builder()
-                                .name(RECURSIVE_ARGUMENT)
-                                .type(BooleanType.BOOLEAN)
-                                .defaultValue(true)
-                                .build(),
-                        ScalarArgumentSpecification.builder()
-                                .name(INCLUDE_PREFIXES_ARGUMENT)
-                                .type(BooleanType.BOOLEAN)
-                                .defaultValue(false)
-                                .build()
+                        ScalarArgumentSpecification.builder().name("MODE").type(VarcharType.VARCHAR)
+                                .defaultValue(Slices.utf8Slice("recursive")).build(),
+                        ScalarArgumentSpecification.builder().name("GLOB").type(BooleanType.BOOLEAN).defaultValue(true).build()
                 ),
                 ReturnTypeSpecification.GenericTable.GENERIC_TABLE);
         this.s3ClientBuilder = requireNonNull(s3ClientBuilder, "s3ClientBuilder is null");
@@ -105,13 +99,18 @@ public final class ObjectsTableFunction extends AbstractConnectorTableFunction {
         String path = requirePath(arguments);
         boolean glob = globEnabled(arguments);
         selection(path, glob);
-        boolean recursive = optionalBoolean(arguments, RECURSIVE_ARGUMENT, true);
-        boolean includePrefixes = optionalBoolean(arguments, INCLUDE_PREFIXES_ARGUMENT, false);
+        Mode mode;
+        try {
+            mode = Mode.valueOf(optionalString(arguments, "MODE", "recursive").toUpperCase(Locale.ROOT));
+        }
+        catch (IllegalArgumentException e) {
+            throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "MODE must be recursive, objects or directory");
+        }
 
         Descriptor descriptor = Descriptor.descriptor(COLUMN_NAMES, COLUMN_TYPES);
         return TableFunctionAnalysis.builder()
                 .returnedType(descriptor)
-                .handle(new Handle(path, glob, recursive, includePrefixes))
+                .handle(new Handle(path, glob, mode))
                 .build();
     }
 
@@ -121,14 +120,14 @@ public final class ObjectsTableFunction extends AbstractConnectorTableFunction {
                 session,
                 s3ClientBuilder,
                 (sessionClient, continuationToken) -> {
-                    S3ClientBuilder.ListObjectsPage page = sessionClient.listObjects(selection.bucket(), selection.prefix(), handle.recursive(), continuationToken);
-                    List<ListingRow> rows = new ArrayList<>(page.objects().size() + (handle.includePrefixes() ? page.prefixes().size() : 0));
+                    S3ClientBuilder.ListObjectsPage page = sessionClient.listObjects(selection.bucket(), selection.prefix(), handle.mode() == Mode.RECURSIVE, continuationToken);
+                    List<ListingRow> rows = new ArrayList<>(page.objects().size() + (handle.mode() == Mode.DIRECTORY ? page.prefixes().size() : 0));
                     for (S3ClientBuilder.ListedObject object : page.objects()) {
                         if (!selection.isGlob() || selection.matches(object.key())) {
                             rows.add(Row.object(object));
                         }
                     }
-                    if (handle.includePrefixes()) {
+                    if (handle.mode() == Mode.DIRECTORY) {
                         for (S3ClientBuilder.ListedPrefix prefix : page.prefixes()) {
                             if (!selection.isGlob() || selection.matches(prefix.prefix())) {
                                 rows.add(Row.prefix(prefix));
@@ -152,8 +151,7 @@ public final class ObjectsTableFunction extends AbstractConnectorTableFunction {
     }
 
     public record Handle(@JsonProperty("path") String path, @JsonProperty("glob") boolean glob,
-                         @JsonProperty("recursive") boolean recursive,
-                         @JsonProperty("includePrefixes") boolean includePrefixes) implements RuntimeTableHandle {
+                         @JsonProperty("mode") Mode mode) implements RuntimeTableHandle {
         @JsonIgnore
         @Override
         public String runtimeTableName() {

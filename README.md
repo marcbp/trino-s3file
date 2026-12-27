@@ -284,8 +284,7 @@ FROM TABLE(
 ```
 
 - `path` (required): S3 bucket, key prefix or glob pattern. Set `glob => false` for a literal prefix.
-- `recursive_listing` (optional, default `true`): list all objects under the prefix when enabled.
-- `include_prefixes` (optional, default `false`): include common prefixes as rows when `recursive_listing` is `false`.
+- `mode` (optional, default `'recursive'`): `'recursive'` lists all descendants, `'objects'` lists direct objects, and `'directory'` also includes direct subfolders.
 
 The function handles S3 pagination internally and returns a row per object or prefix. Use SQL `LIMIT` to cap the result set shown to the user.
 
