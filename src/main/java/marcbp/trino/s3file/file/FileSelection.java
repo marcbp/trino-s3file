@@ -37,8 +37,11 @@ public record FileSelection(
     }
 
     public static FileSelection resolve(S3ClientBuilder.SessionClient client, String path, Map<String, Argument> arguments) {
+        return resolve(client, path, arguments, optionalString(arguments, "COMPRESSION", "auto"));
+    }
+
+    public static FileSelection resolve(S3ClientBuilder.SessionClient client, String path, Map<String, Argument> arguments, String compression) {
         S3Glob glob = S3Glob.parse(path, globEnabled(arguments));
-        String compression = optionalString(arguments, "COMPRESSION", "auto");
         Compression.resolve(compression, path); // Validate before issuing S3 requests.
         String column = resolvePathColumn(arguments, glob.isGlob());
         if (!glob.isGlob()) {

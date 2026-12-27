@@ -23,7 +23,6 @@ import io.trino.spi.type.Type;
 import io.trino.spi.type.TypeManager;
 import io.trino.spi.type.VarcharType;
 import marcbp.trino.s3file.S3FileColumnHandle;
-import marcbp.trino.s3file.file.Compression;
 import marcbp.trino.s3file.file.FileSelection;
 import marcbp.trino.s3file.file.FileSplit;
 import marcbp.trino.s3file.file.PageSettings;
@@ -42,7 +41,6 @@ import java.util.TreeSet;
 
 import static io.trino.spi.StandardErrorCode.GENERIC_INTERNAL_ERROR;
 import static io.trino.spi.StandardErrorCode.INVALID_FUNCTION_ARGUMENT;
-import static marcbp.trino.s3file.util.TableFunctionArguments.compressionArgumentSpecification;
 import static marcbp.trino.s3file.util.TableFunctionArguments.globArgumentSpecification;
 import static marcbp.trino.s3file.util.TableFunctionArguments.pathArgumentSpecification;
 import static marcbp.trino.s3file.util.TableFunctionArguments.pathColumnArgumentSpecification;
@@ -59,7 +57,6 @@ public final class ParquetTableFunction extends AbstractConnectorTableFunction {
     public ParquetTableFunction(TypeManager typeManager, S3ClientBuilder clients, int splitSize, PageSettings settings) {
         super("parquet", "load", List.of(
                 pathArgumentSpecification(),
-                compressionArgumentSpecification(),
                 globArgumentSpecification(),
                 pathColumnArgumentSpecification(),
                 splitSizeArgumentSpecification()),
@@ -78,10 +75,7 @@ public final class ParquetTableFunction extends AbstractConnectorTableFunction {
             Map<String, Argument> arguments, ConnectorAccessControl accessControl) {
         int size = resolveSplitSizeBytes(arguments, splitSize);
         try (var client = clients.forSession(session)) {
-            var selection = FileSelection.resolve(client, requirePath(arguments), arguments);
-            if (selection.objects().stream().anyMatch(object -> object.compression() != Compression.NONE)) {
-                throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "Parquet requires internal compression only");
-            }
+            var selection = FileSelection.resolve(client, requirePath(arguments), arguments, "none");
             var source = new DataSource(client, selection.objects().getFirst(), options);
             var schema = MetadataReader.readFooter(source, Optional.empty()).getFileMetaData().getSchema();
             var names = new ArrayList<>(schema.getFields().stream().map(org.apache.parquet.schema.Type::getName).toList());
