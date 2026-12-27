@@ -231,6 +231,7 @@ public final class XmlTableFunction extends AbstractConnectorTableFunction {
         // Known shallow reader sizes and fixed arrays; StAX/charset decoder internals are excluded.
         private static final long READER_MEMORY = instanceSize(BufferedReader.class) + instanceSize(InputStreamReader.class)
                 + sizeOfCharArray(READER_BUFFER_SIZE) + sizeOfByteArray(READER_BUFFER_SIZE);
+        private final XmlRowReader rows;
         private BufferedReader reader;
         private XMLStreamReader xmlReader;
 
@@ -241,6 +242,7 @@ public final class XmlTableFunction extends AbstractConnectorTableFunction {
                 FileSplit split,
                 List<S3FileColumnHandle> projectedColumns) {
             super(session, s3ClientBuilder, handle, split, projectedColumns);
+            rows = new XmlRowReader(handle.schema());
         }
 
         @Override
@@ -260,7 +262,7 @@ public final class XmlTableFunction extends AbstractConnectorTableFunction {
                 return RecordReadResult.finished();
             }
             try {
-                return XmlFormatSupport.readNextRecord(xmlReader, handle.schema(),
+                return rows.readNextRecord(xmlReader,
                         handle.options().rowElement(), handle.options().emptyAsNull(), capturesRaw());
             }
             catch (XMLStreamException e) {

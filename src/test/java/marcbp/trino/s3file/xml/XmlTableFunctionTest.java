@@ -328,7 +328,7 @@ class XmlTableFunctionTest {
                 "<item><name>one</name><extra>new</extra></item>")) {
             var reader = XmlFormatSupport.newXmlReader(new BufferedReader(new StringReader(xml)));
             try {
-                var row = XmlFormatSupport.readNextRecord(reader, schema, "item", false, true);
+                var row = new XmlRowReader(schema).readNextRecord(reader, "item", false, true);
                 assertTrue(assertInstanceOf(RecordReadResult.Reject.class, row).raw().contains("extra"));
             }
             finally {
@@ -352,26 +352,48 @@ class XmlTableFunctionTest {
                 new Column("name", ColumnSource.ELEMENT, "name"),
                 new Column("text", ColumnSource.TEXT, "")));
 
-        var withoutNull = XmlFormatSupport.readNextRecord(
+        var withoutNull = new XmlRowReader(schema).readNextRecord(
                 XmlFormatSupport.newXmlReader(new BufferedReader(new StringReader(xml))),
-                schema,
                 "item",
                 false, true);
         assertArrayEquals(new String[] {"", "", null}, producedValues(withoutNull));
 
-        var withNull = XmlFormatSupport.readNextRecord(
+        var withNull = new XmlRowReader(schema).readNextRecord(
                 XmlFormatSupport.newXmlReader(new BufferedReader(new StringReader(xml))),
-                schema,
                 "item",
                 true, false);
         assertArrayEquals(new String[] {null, null, null}, producedValues(withNull));
 
-        var finished = XmlFormatSupport.readNextRecord(
+        var finished = new XmlRowReader(schema).readNextRecord(
                 XmlFormatSupport.newXmlReader(new BufferedReader(new StringReader("<items></items>"))),
-                schema,
                 "item",
                 true, false);
         assertInstanceOf(RecordReadResult.End.class, finished);
+    }
+
+    @Test
+    void declaredRowsRecoverAfterNestedAndDuplicateFields() throws Exception {
+        String xml = """
+                <items>
+                  <item><name><nested/></name></item>
+                  <item><name/><NAME>duplicate</NAME></item>
+                  <item><ignored><name>hidden</name></ignored><Name>A<![CDATA[B]]></Name></item>
+                  <item/>
+                </items>
+                """;
+        var schema = new XmlFormatSupport.Schema(List.of(new Column("name", ColumnSource.ELEMENT, "name")),
+                List.of(VarcharType.VARCHAR));
+        var rows = new XmlRowReader(schema);
+        var reader = XmlFormatSupport.newXmlReader(new BufferedReader(new StringReader(xml)));
+        try {
+            assertInstanceOf(RecordReadResult.Reject.class, rows.readNextRecord(reader, "item", true, true));
+            assertInstanceOf(RecordReadResult.Reject.class, rows.readNextRecord(reader, "item", true, true));
+            assertArrayEquals(new String[] {"AB"}, producedValues(rows.readNextRecord(reader, "item", true, true)));
+            assertArrayEquals(new String[] {null}, producedValues(rows.readNextRecord(reader, "item", true, true)));
+        }
+        finally {
+            reader.close();
+        }
     }
 
     @Test
@@ -388,9 +410,8 @@ class XmlTableFunctionTest {
                 new Column("@code", ColumnSource.ATTRIBUTE, "code"),
                 new Column("name", ColumnSource.ELEMENT, "name")));
 
-        var extraction = XmlFormatSupport.readNextRecord(
+        var extraction = new XmlRowReader(schema).readNextRecord(
                 XmlFormatSupport.newXmlReader(new BufferedReader(new StringReader(xml))),
-                schema,
                 "item",
                 false, true);
 
