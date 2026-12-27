@@ -48,10 +48,10 @@ class ReadmeExamplesIT {
         var capture = load.formatted("capture");
         assertEquals(List.of(List.of("1", "12.50", path, "ok"), List.of("3", "19.90", path, "ok"),
                 Arrays.asList(null, null, path, "INVALID_VALUE")), environment.query("""
-                SELECT id, CAST(amount AS VARCHAR), source, coalesce(json_extract_scalar(_error, '$.code'), 'ok')
+                SELECT id, CAST(amount AS VARCHAR), source, coalesce(_error.code, 'ok')
                 """ + capture + " ORDER BY id NULLS LAST"));
         assertEquals(List.of(List.of("amount", "true")), environment.query("""
-                SELECT lower(json_extract_scalar(_error, '$.column')), json_extract_scalar(_error, '$.raw') LIKE '%abc%'
+                SELECT lower(_error.column_name), _error.raw LIKE '%abc%'
                 """ + capture + " WHERE _error IS NOT NULL"));
     }
 
@@ -60,7 +60,7 @@ class ReadmeExamplesIT {
     void captureIncludesParserErrorsDuringInferredReads(String input) throws Exception {
         String[] parts = input.split(":");
         var rows = environment.query("""
-                SELECT count(*), count(id), count(json_extract_scalar(_error, '$.raw'))
+                SELECT count(*), count(id), count(_error.raw)
                 FROM TABLE(s3file.%s.load(path => 's3://mybucket/%s', on_error => 'capture'))
                 """.formatted(parts[0], parts[1]));
         assertEquals(List.of(parts[0].equals("json") ? List.of("2", "1", "1") : List.of("3", "2", "1")), rows);
@@ -131,7 +131,7 @@ class ReadmeExamplesIT {
     @Test
     void capturePreservesTheEntireMultilineCsvRecord() throws Exception {
         assertEquals(List.of(List.of("1;\"hello\nfrom two physical lines\"")), environment.query("""
-                SELECT json_extract_scalar(_error, '$.raw')
+                SELECT _error.raw
                 FROM TABLE(s3file.csv.load(path => 's3://mybucket/multiline.csv', multiline => true,
                     columns => DESCRIPTOR(id BIGINT, comment VARCHAR(5)), on_error => 'capture'))
                 WHERE _error IS NOT NULL

@@ -5,6 +5,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import io.trino.spi.TrinoException;
 import io.trino.spi.function.table.Descriptor;
 import io.trino.spi.function.table.TableFunctionAnalysis;
+import io.trino.spi.type.RowType;
 import io.trino.spi.type.Type;
 import io.trino.spi.type.VarcharType;
 import marcbp.trino.s3file.util.CharsetUtils;
@@ -29,6 +30,12 @@ public abstract class BaseTextFileHandle implements RuntimeTableHandle {
 
     private final Source source;
     private final ScanSettings scan;
+
+    public static final RowType ERROR_TYPE = RowType.rowType(
+            RowType.field("code", VarcharType.VARCHAR),
+            RowType.field("column_name", VarcharType.VARCHAR),
+            RowType.field("message", VarcharType.VARCHAR),
+            RowType.field("raw", VarcharType.VARCHAR));
 
     enum Kind { DATA, ERROR, PATH }
 
@@ -62,7 +69,7 @@ public abstract class BaseTextFileHandle implements RuntimeTableHandle {
             if (names.stream().anyMatch("_error"::equalsIgnoreCase)) {
                 throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "Capture conflicts with data column _error");
             }
-            output.add(new Column("_error", VarcharType.VARCHAR, Kind.ERROR));
+            output.add(new Column("_error", ERROR_TYPE, Kind.ERROR));
         }
         String path = source.pathColumn();
         if (!path.isEmpty()) {

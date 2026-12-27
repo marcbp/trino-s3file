@@ -1,10 +1,10 @@
 package marcbp.trino.s3file.file;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.airlift.log.Logger;
-import io.airlift.slice.Slices;
 import io.trino.spi.PageBuilder;
 import io.trino.spi.TrinoException;
+import io.trino.spi.block.BlockBuilder;
+import io.trino.spi.block.RowBlockBuilder;
 import io.trino.spi.connector.ConnectorPageSource;
 import io.trino.spi.connector.ConnectorSession;
 import io.trino.spi.connector.SourcePage;
@@ -24,7 +24,6 @@ import static io.airlift.slice.SizeOf.instanceSize;
 import static java.util.Objects.requireNonNull;
 
 public abstract class AbstractTextFilePageSource<H extends BaseTextFileHandle, T> implements ConnectorPageSource {
-    private static final ObjectMapper JSON = new ObjectMapper();
     private final ColumnProjection projection;
     private final long instanceSize = instanceSize(getClass());
 
@@ -107,17 +106,27 @@ public abstract class AbstractTextFilePageSource<H extends BaseTextFileHandle, T
                     page.getBlockBuilder(i).appendNull();
                 }
                 if (capturesRaw()) {
-                    var error = JSON.createObjectNode()
-                            .put("code", code)
-                            .put("column", column)
-                            .put("message", failure.getMessage())
-                            .put("raw", raw);
-                    VarcharType.VARCHAR.writeSlice(page.getBlockBuilder(projection.errorIndex), Slices.utf8Slice(JSON.writeValueAsString(error)));
+                    var errors = (RowBlockBuilder) page.getBlockBuilder(projection.errorIndex);
+                    errors.buildEntry(fields -> {
+                        writeText(fields.get(0), code);
+                        writeText(fields.get(1), column);
+                        writeText(fields.get(2), failure.getMessage());
+                        writeText(fields.get(3), raw);
+                    });
                 }
                 page.declarePosition();
                 yield true;
             }
         };
+    }
+
+    private static void writeText(BlockBuilder builder, String value) {
+        if (value == null) {
+            builder.appendNull();
+        }
+        else {
+            VarcharType.VARCHAR.writeString(builder, value);
+        }
     }
 
     protected final void addBytesWithinPrimary(long delta) {

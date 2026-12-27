@@ -327,10 +327,10 @@ CSV, JSON and XML accept `on_error` with three modes.
 | --- | --- |
 | `fail` (default) | Stop at the first invalid record. |
 | `skip` | Discard invalid records and continue. |
-| `capture` | Return invalid records with all data columns set to `NULL`, preserve the source path when enabled and add a JSON diagnostic in the `VARCHAR` column `_error`. Valid records have `_error IS NULL`. |
+| `capture` | Return invalid records with all data columns set to `NULL`, preserve the source path when enabled and add a structured diagnostic in the `ROW` column `_error`. Valid records have `_error IS NULL`. |
 
 ```sql
-SELECT _path, json_extract_scalar(_error, '$.raw') AS rejected_record, _error
+SELECT _path, _error.raw AS rejected_record, _error
 FROM TABLE(s3file.csv.load(
     path => 's3://mybucket/orders/*.csv',
     columns => DESCRIPTOR(id BIGINT, amount DECIMAL(12,2)),
@@ -339,7 +339,7 @@ FROM TABLE(s3file.csv.load(
 WHERE _error IS NOT NULL;
 ```
 
-`_error` contains `code`, `column`, `message` and `raw`.  S3 read failures and malformed XML documents stop the query in every mode.
+`_error` contains `code`, `column_name`, `message` and `raw`.  S3 read failures and malformed XML documents stop the query in every mode.
 
 ## Read multiple files
 

@@ -314,7 +314,7 @@ class XmlTableFunctionTest {
                 List.of(
                         VarcharType.createUnboundedVarcharType(),
                         VarcharType.createUnboundedVarcharType(),
-                        VarcharType.createUnboundedVarcharType()));
+                        marcbp.trino.s3file.file.BaseTextFileHandle.ERROR_TYPE));
         assertEquals(expected, descriptor);
 
         XmlTableFunction.Handle handle = (XmlTableFunction.Handle) analysis.getHandle();

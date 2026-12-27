@@ -61,7 +61,7 @@ final class ColumnProjection {
         errorIndex = errorOutput < 0 ? -1 : data.size();
         if (errorOutput >= 0) {
             outputBlocks[errorOutput] = errorIndex;
-            pageTypes.add(VarcharType.VARCHAR);
+            pageTypes.add(BaseTextFileHandle.ERROR_TYPE);
         }
     }
 
