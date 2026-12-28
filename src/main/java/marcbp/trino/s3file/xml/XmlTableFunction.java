@@ -67,10 +67,6 @@ public final class XmlTableFunction extends AbstractConnectorTableFunction {
     private final S3ClientBuilder s3ClientBuilder;
     private final PageSettings pageSettings;
 
-    public XmlTableFunction(S3ClientBuilder s3ClientBuilder) {
-        this(s3ClientBuilder, PageSettings.DEFAULT);
-    }
-
     public XmlTableFunction(S3ClientBuilder s3ClientBuilder, PageSettings pageSettings) {
         super(
                 "xml",

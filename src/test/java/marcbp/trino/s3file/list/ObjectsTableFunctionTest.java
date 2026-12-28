@@ -13,6 +13,7 @@ import io.trino.spi.type.BigintType;
 import io.trino.spi.type.TimestampWithTimeZoneType;
 import io.trino.spi.type.VarcharType;
 import marcbp.trino.s3file.S3FileColumnHandle;
+import marcbp.trino.s3file.file.PageSettings;
 import marcbp.trino.s3file.s3.S3ClientBuilder;
 import marcbp.trino.s3file.s3.S3ClientBuilder.ListObjectsPage;
 import marcbp.trino.s3file.s3.S3ClientBuilder.ListedObject;
@@ -43,7 +44,7 @@ class ObjectsTableFunctionTest {
 
     private final S3ClientBuilder s3ClientBuilder = mock(S3ClientBuilder.class);
     private final S3ClientBuilder.SessionClient sessionClient = mock(S3ClientBuilder.SessionClient.class);
-    private final ObjectsTableFunction function = new ObjectsTableFunction(s3ClientBuilder);
+    private final ObjectsTableFunction function = new ObjectsTableFunction(s3ClientBuilder, PageSettings.DEFAULT);
 
     @BeforeEach
     void setUp() {

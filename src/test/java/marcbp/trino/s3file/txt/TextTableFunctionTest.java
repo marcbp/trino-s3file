@@ -69,7 +69,7 @@ class TextTableFunctionTest {
 
     private final S3ClientBuilder s3ClientBuilder = mock(S3ClientBuilder.class);
     private final S3ClientBuilder.SessionClient sessionClient = mock(S3ClientBuilder.SessionClient.class);
-    private final TextTableFunction function = new TextTableFunction(s3ClientBuilder, DEFAULT_SPLIT_SIZE_BYTES);
+    private final TextTableFunction function = new TextTableFunction(s3ClientBuilder, DEFAULT_SPLIT_SIZE_BYTES, PageSettings.DEFAULT);
 
     @BeforeEach
     void setUp() throws IOException {

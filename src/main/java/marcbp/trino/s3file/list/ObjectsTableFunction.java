@@ -72,10 +72,6 @@ public final class ObjectsTableFunction extends AbstractConnectorTableFunction {
     private final S3ClientBuilder s3ClientBuilder;
     private final PageSettings pageSettings;
 
-    public ObjectsTableFunction(S3ClientBuilder s3ClientBuilder) {
-        this(s3ClientBuilder, PageSettings.DEFAULT);
-    }
-
     public ObjectsTableFunction(S3ClientBuilder s3ClientBuilder, PageSettings pageSettings) {
         super(
                 CANONICAL_SCHEMA,

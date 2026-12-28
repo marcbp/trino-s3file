@@ -182,7 +182,7 @@ class S3ClientBuilderTest {
                 new FileSelection(List.of(new S3ObjectRef("s3://bucket/truncated.txt", 1024, null, null, Compression.NONE)), ""),
                 new ScanSettings(1024, new PageSettings(1024, 1024), "UTF-8"),
                 new TextTableFunction.TextOptions("\n"));
-        ConnectorPageSource source = new TextTableFunction(builder, 1024)
+        ConnectorPageSource source = new TextTableFunction(builder, 1024, PageSettings.DEFAULT)
                 .createPageSource(session, handle, FileSplit.forWholeFile(handle.selection().objects().getFirst()), List.of());
 
         try (source) {

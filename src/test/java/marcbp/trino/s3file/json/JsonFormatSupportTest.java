@@ -17,7 +17,7 @@ class JsonFormatSupportTest {
         BufferedReader reader = new BufferedReader(new StringReader(
                 "{\"id\":1,\"flag\":true,\"value\":12.5}\n"));
 
-        ColumnsMetadata metadata = JsonFormatSupport.inferColumns(reader, "source");
+        ColumnsMetadata metadata = JsonFormatSupport.inferColumns(reader, "source", 100, true);
 
         assertEquals(List.of("id", "flag", "value"), metadata.names());
         assertEquals(List.of(ColumnType.BIGINT, ColumnType.BOOLEAN, ColumnType.DOUBLE), metadata.types());
@@ -31,7 +31,7 @@ class JsonFormatSupportTest {
                 {"id":3,"nickname":"Neo"}
                 """));
 
-        ColumnsMetadata metadata = JsonFormatSupport.inferColumns(reader, "source", 3);
+        ColumnsMetadata metadata = JsonFormatSupport.inferColumns(reader, "source", 3, true);
 
         assertEquals(List.of("id", "flag", "value", "nickname"), metadata.names());
         assertEquals(List.of(

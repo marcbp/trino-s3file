@@ -9,6 +9,7 @@ import io.trino.spi.function.table.TableFunctionAnalysis;
 import io.trino.spi.type.TimestampWithTimeZoneType;
 import io.trino.spi.type.VarcharType;
 import marcbp.trino.s3file.S3FileColumnHandle;
+import marcbp.trino.s3file.file.PageSettings;
 import marcbp.trino.s3file.s3.S3ClientBuilder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -32,7 +33,7 @@ import static org.mockito.Mockito.when;
 class BucketsTableFunctionTest {
     private final S3ClientBuilder s3ClientBuilder = mock(S3ClientBuilder.class);
     private final S3ClientBuilder.SessionClient sessionClient = mock(S3ClientBuilder.SessionClient.class);
-    private final BucketsTableFunction function = new BucketsTableFunction(s3ClientBuilder);
+    private final BucketsTableFunction function = new BucketsTableFunction(s3ClientBuilder, PageSettings.DEFAULT);
 
     @BeforeEach
     void setUp() {

@@ -44,10 +44,6 @@ public final class BucketsTableFunction extends AbstractConnectorTableFunction {
     private final PageSettings pageSettings;
     private final Logger logger = Logger.get(BucketsTableFunction.class);
 
-    public BucketsTableFunction(S3ClientBuilder s3ClientBuilder) {
-        this(s3ClientBuilder, PageSettings.DEFAULT);
-    }
-
     public BucketsTableFunction(S3ClientBuilder s3ClientBuilder, PageSettings pageSettings) {
         super(
                 "list",

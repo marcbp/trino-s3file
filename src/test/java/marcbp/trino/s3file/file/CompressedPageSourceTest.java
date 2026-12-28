@@ -67,10 +67,14 @@ class CompressedPageSourceTest {
             var columns = List.of(new S3FileColumnHandle("_path", 1),
                     new S3FileColumnHandle(format.equals("txt") ? "line" : "value", 0));
             ConnectorPageSource source = switch (workerHandle) {
-                case TextTableFunction.Handle h -> new TextTableFunction(builder).createPageSource(session, h, splits.getFirst(), columns);
-                case CsvTableFunction.Handle h -> new CsvTableFunction(builder).createPageSource(session, h, splits.getFirst(), columns);
-                case JsonTableFunction.Handle h -> new JsonTableFunction(builder).createPageSource(session, h, splits.getFirst(), columns);
-                case XmlTableFunction.Handle h -> new XmlTableFunction(builder).createPageSource(session, h, splits.getFirst(), columns);
+                case TextTableFunction.Handle h -> new TextTableFunction(builder, scan.splitSizeBytes(), scan.page())
+                        .createPageSource(session, h, splits.getFirst(), columns);
+                case CsvTableFunction.Handle h -> new CsvTableFunction(builder, scan.splitSizeBytes(), scan.page())
+                        .createPageSource(session, h, splits.getFirst(), columns);
+                case JsonTableFunction.Handle h -> new JsonTableFunction(builder, scan.splitSizeBytes(), scan.page())
+                        .createPageSource(session, h, splits.getFirst(), columns);
+                case XmlTableFunction.Handle h -> new XmlTableFunction(builder, scan.page())
+                        .createPageSource(session, h, splits.getFirst(), columns);
                 default -> throw new AssertionError(format);
             };
             long initialMemory = source.getMemoryUsage();

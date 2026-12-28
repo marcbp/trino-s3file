@@ -31,7 +31,6 @@ import marcbp.trino.s3file.file.ScanSettings;
 import marcbp.trino.s3file.json.JsonFormatSupport.ColumnType;
 import marcbp.trino.s3file.json.JsonFormatSupport.ColumnsMetadata;
 import marcbp.trino.s3file.s3.S3ClientBuilder;
-import marcbp.trino.s3file.s3.S3ClientConfig;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -66,14 +65,6 @@ public final class JsonTableFunction extends AbstractConnectorTableFunction {
     private final int defaultSplitSizeBytes;
     private final PageSettings pageSettings;
     private final Logger logger = Logger.get(JsonTableFunction.class);
-
-    public JsonTableFunction(S3ClientBuilder s3ClientBuilder) {
-        this(s3ClientBuilder, S3ClientConfig.DEFAULT_SPLIT_SIZE_BYTES, PageSettings.DEFAULT);
-    }
-
-    public JsonTableFunction(S3ClientBuilder s3ClientBuilder, int defaultSplitSizeBytes) {
-        this(s3ClientBuilder, defaultSplitSizeBytes, PageSettings.DEFAULT);
-    }
 
     public JsonTableFunction(S3ClientBuilder s3ClientBuilder, int defaultSplitSizeBytes, PageSettings pageSettings) {
         super(

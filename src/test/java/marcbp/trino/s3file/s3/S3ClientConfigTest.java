@@ -12,7 +12,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class S3ClientConfigTest {
     @Test
     void parsesFileLimit() {
-        assertEquals(10_000, S3ClientConfig.defaults().maxGlobFiles());
         assertEquals(10_000, S3ClientConfig.from(Map.of()).maxGlobFiles());
         assertEquals(25_000, S3ClientConfig.from(Map.of("s3.max-glob-files", "25000")).maxGlobFiles());
     }

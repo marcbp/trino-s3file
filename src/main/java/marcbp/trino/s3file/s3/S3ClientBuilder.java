@@ -298,10 +298,6 @@ public final class S3ClientBuilder implements Closeable {
                     Optional.ofNullable(response.versionId()));
         }
 
-        public long getObjectSize(String s3Uri) {
-            return getObjectMetadata(s3Uri).size();
-        }
-
         public List<ListedBucket> listBuckets() {
             ListBucketsResponse response = entry.client.listBuckets();
             List<ListedBucket> buckets = new ArrayList<>(response.buckets().size());

@@ -28,7 +28,6 @@ import marcbp.trino.s3file.file.FileSplit;
 import marcbp.trino.s3file.file.PageSettings;
 import marcbp.trino.s3file.file.ScanSettings;
 import marcbp.trino.s3file.s3.S3ClientBuilder;
-import marcbp.trino.s3file.s3.S3ClientConfig;
 
 import java.io.IOException;
 import java.nio.charset.Charset;
@@ -57,14 +56,6 @@ public final class TextTableFunction extends AbstractConnectorTableFunction {
     private final int defaultSplitSizeBytes;
     private final PageSettings pageSettings;
     private final Logger logger = Logger.get(TextTableFunction.class);
-
-    public TextTableFunction(S3ClientBuilder s3ClientBuilder) {
-        this(s3ClientBuilder, S3ClientConfig.DEFAULT_SPLIT_SIZE_BYTES, PageSettings.DEFAULT);
-    }
-
-    public TextTableFunction(S3ClientBuilder s3ClientBuilder, int defaultSplitSizeBytes) {
-        this(s3ClientBuilder, defaultSplitSizeBytes, PageSettings.DEFAULT);
-    }
 
     public TextTableFunction(S3ClientBuilder s3ClientBuilder, int defaultSplitSizeBytes, PageSettings pageSettings) {
         super(

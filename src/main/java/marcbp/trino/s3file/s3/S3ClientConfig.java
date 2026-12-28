@@ -60,22 +60,6 @@ public record S3ClientConfig(
         return new S3ClientConfig(region, endpoint, accessKey, secretKey, authMode, pathStyleAccess, interceptorClass, splitSizeBytes, pageSettings, maxConnections, maxGlobFiles, connectionAcquisitionTimeout);
     }
 
-    public static S3ClientConfig defaults() {
-        return new S3ClientConfig(
-                "us-east-1",
-                Optional.empty(),
-                Optional.empty(),
-                Optional.empty(),
-                AuthMode.DEFAULT,
-                true,
-                Optional.empty(),
-                DEFAULT_SPLIT_SIZE_BYTES,
-                PageSettings.DEFAULT,
-                DEFAULT_MAX_CONNECTIONS,
-                DEFAULT_MAX_GLOB_FILES,
-                DEFAULT_CONNECTION_ACQUISITION_TIMEOUT);
-    }
-
     private static int parseSplitSizeBytes(String configuredSplitSizeMb) {
         Optional<String> splitSizeMb = optionalValue(configuredSplitSizeMb);
         if (splitSizeMb.isEmpty()) {

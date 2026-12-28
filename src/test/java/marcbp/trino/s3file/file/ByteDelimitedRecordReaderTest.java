@@ -35,7 +35,7 @@ class ByteDelimitedRecordReaderTest {
     }
 
     @Test
-    void shortReadsPreserveDelimitersAndPreviouslyReturnedRecords() throws IOException {
+    void shortReadsPreserveDelimitersAndEmptyRecords() throws IOException {
         var input = new ByteArrayInputStream("ab||cd||||end".getBytes(StandardCharsets.UTF_8)) {
             @Override
             public int read(byte[] bytes, int offset, int length) {
@@ -44,13 +44,13 @@ class ByteDelimitedRecordReaderTest {
         };
         try (var reader = new ByteDelimitedRecordReader(input, StandardCharsets.UTF_8,
                 "||".getBytes(StandardCharsets.UTF_8), false)) {
-            var first = reader.readNext().orElseThrow();
-            for (String expected : List.of("cd", "", "end")) {
-                assertEquals(expected, reader.readNext().orElseThrow().value(StandardCharsets.UTF_8));
-            }
+            var first = reader.readNextView().orElseThrow();
             assertEquals("ab", first.value(StandardCharsets.UTF_8));
             assertEquals(4, first.bytesConsumed());
-            assertEquals(java.util.Optional.empty(), reader.readNext());
+            for (String expected : List.of("cd", "", "end")) {
+                assertEquals(expected, reader.readNextView().orElseThrow().value(StandardCharsets.UTF_8));
+            }
+            assertEquals(java.util.Optional.empty(), reader.readNextView());
         }
     }
 
@@ -71,11 +71,11 @@ class ByteDelimitedRecordReaderTest {
         long consumed = 0;
         try (var reader = new ByteDelimitedRecordReader(new ByteArrayInputStream(data), charset,
                 "\n".getBytes(charset), trimCr)) {
-            var record = reader.readNext();
+            var record = reader.readNextView();
             while (record.isPresent()) {
                 actual.add(record.orElseThrow().value(charset));
                 consumed += record.orElseThrow().bytesConsumed();
-                record = reader.readNext();
+                record = reader.readNextView();
             }
         }
         assertEquals(data.length, consumed, "all encoded bytes must be accounted for");

@@ -49,7 +49,7 @@ class XmlTableFunctionTest {
 
     private final S3ClientBuilder s3ClientBuilder = mock(S3ClientBuilder.class);
     private final S3ClientBuilder.SessionClient sessionClient = mock(S3ClientBuilder.SessionClient.class);
-    private final XmlTableFunction function = new XmlTableFunction(s3ClientBuilder);
+    private final XmlTableFunction function = new XmlTableFunction(s3ClientBuilder, PageSettings.DEFAULT);
 
     @BeforeEach
     void setUp() {

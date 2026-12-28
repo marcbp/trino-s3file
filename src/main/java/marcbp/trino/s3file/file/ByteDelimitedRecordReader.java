@@ -69,13 +69,6 @@ public final class ByteDelimitedRecordReader implements Closeable {
                 ? "\r".getBytes(encoding) : null;
     }
 
-    public Optional<Record> readNext() throws IOException {
-        return readNextView().map(record -> {
-            byte[] copy = Arrays.copyOfRange(record.buffer(), record.offset(), record.offset() + record.length());
-            return new Record(copy, 0, copy.length, record.bytesConsumed(), record.terminated());
-        });
-    }
-
     // The returned view is valid only until the next read.
     Optional<Record> readNextView() throws IOException {
         int scanned = 0;
@@ -87,7 +80,7 @@ public final class ByteDelimitedRecordReader implements Closeable {
                         && endsWith(buffer, contentEnd, carriageReturn)) {
                     contentEnd -= carriageReturn.length;
                 }
-                return Optional.of(record(contentEnd, end, true));
+                return Optional.of(record(contentEnd, end));
             }
 
             // Compact only the unfinished record. Keep the scan offset across short reads.
@@ -102,7 +95,7 @@ public final class ByteDelimitedRecordReader implements Closeable {
             }
             int count = input.read(buffer, limit, buffer.length - limit);
             if (count < 0) {
-                return limit == 0 ? Optional.empty() : Optional.of(record(limit, limit, false));
+                return limit == 0 ? Optional.empty() : Optional.of(record(limit, limit));
             }
             limit += count;
         }
@@ -130,16 +123,16 @@ public final class ByteDelimitedRecordReader implements Closeable {
         return StandardCharsets.UTF_16LE.equals(charset) || StandardCharsets.UTF_16BE.equals(charset) ? 2 : 1;
     }
 
-    private Record record(int contentEnd, int end, boolean terminated) {
+    private Record record(int contentEnd, int end) {
         long consumed = (long) (end - start) + bomBytes;
         bomBytes = 0;
         int offset = start;
         start = end;
         if (recordCharset.equals(charset)) {
-            return new Record(buffer, offset, contentEnd - offset, consumed, terminated);
+            return new Record(buffer, offset, contentEnd - offset, consumed);
         }
         byte[] content = new String(buffer, offset, contentEnd - offset, recordCharset).getBytes(charset);
-        return new Record(content, 0, content.length, consumed, terminated);
+        return new Record(content, 0, content.length, consumed);
     }
 
     private static boolean endsWith(byte[] value, int length, byte[] suffix) {
@@ -166,7 +159,7 @@ public final class ByteDelimitedRecordReader implements Closeable {
         input.close();
     }
 
-    public record Record(byte[] buffer, int offset, int length, long bytesConsumed, boolean terminated) {
+    public record Record(byte[] buffer, int offset, int length, long bytesConsumed) {
         public Record {
             java.util.Objects.checkFromIndexSize(offset, length, buffer.length);
         }

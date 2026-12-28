@@ -36,18 +36,8 @@ import static java.util.Objects.requireNonNull;
  */
 public final class JsonFormatSupport {
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
-    private static final int DEFAULT_SAMPLE_ROWS = 100;
 
-    private JsonFormatSupport() {
-    }
-
-    public static ColumnsMetadata inferColumns(BufferedReader reader, String path) throws IOException {
-        return inferColumns(reader, path, DEFAULT_SAMPLE_ROWS);
-    }
-
-    public static ColumnsMetadata inferColumns(BufferedReader reader, String path, int sampleRows) throws IOException {
-        return inferColumns(reader, path, sampleRows, true);
-    }
+    private JsonFormatSupport() {}
 
     static ColumnsMetadata inferColumns(BufferedReader reader, String path, int sampleRows, boolean failFast) throws IOException {
         if (sampleRows <= 0) {
@@ -77,9 +67,6 @@ public final class JsonFormatSupport {
                 columns.merge(field, observedType, JsonFormatSupport::mergeColumnTypes);
             });
             sampledRows++;
-            if (!columns.isEmpty() && sampledRows >= sampleRows) {
-                break;
-            }
         }
         if (sampledRows == 0) {
             return null;
@@ -88,7 +75,7 @@ public final class JsonFormatSupport {
             throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "No JSON object found in " + path);
         }
 
-        return new ColumnsMetadata(new ArrayList<>(columns.keySet()), new ArrayList<>(columns.values()), sampledRows);
+        return new ColumnsMetadata(new ArrayList<>(columns.keySet()), new ArrayList<>(columns.values()));
     }
 
     public static ObjectNode parseObject(String json, String path) {
@@ -225,15 +212,12 @@ public final class JsonFormatSupport {
         return ColumnType.VARCHAR;
     }
 
-    public record ColumnsMetadata(List<String> names, List<ColumnType> types, int sampledRows) {
+    public record ColumnsMetadata(List<String> names, List<ColumnType> types) {
         public ColumnsMetadata {
             names = List.copyOf(requireNonNull(names, "names is null"));
             types = List.copyOf(requireNonNull(types, "types is null"));
             if (names.size() != types.size()) {
                 throw new IllegalArgumentException("Column names and types must have the same size");
-            }
-            if (sampledRows < 0) {
-                throw new IllegalArgumentException("sampledRows must be >= 0");
             }
         }
     }
