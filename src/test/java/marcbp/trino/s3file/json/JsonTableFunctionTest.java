@@ -282,7 +282,7 @@ class JsonTableFunctionTest {
 
     @Test
     void pageSourceSkipsPartialFirstLineOnNonInitialSplit() throws IOException {
-        when(sessionClient.openStream(eq(PATH), eq(11L), eq(64L), any(), any())).thenAnswer(invocation ->
+        when(sessionClient.openStream(eq(PATH), eq(11L), eq(256L), any(), any())).thenAnswer(invocation ->
                 stream("x" + """
                         ive":false}
                         {"event_id":2,"active":true}
@@ -293,7 +293,7 @@ class JsonTableFunctionTest {
                 List.of(JsonFormatSupport.ColumnType.BIGINT, JsonFormatSupport.ColumnType.BOOLEAN),
                 256,
                 64);
-        FileSplit split = new FileSplit(handle.selection().objects().getFirst(), "split-1", 12, 32, 64, false, false);
+        FileSplit split = new FileSplit(handle.selection().objects().getFirst(), 12, 32);
 
         ConnectorPageSource pageSource = function.createPageSource(mock(ConnectorSession.class), handle, split, allColumns(handle));
         SourcePage page = nextPage(pageSource);
@@ -303,12 +303,12 @@ class JsonTableFunctionTest {
         assertEquals(true, BooleanType.BOOLEAN.getObjectValue(page.getBlock(1), 0));
         assertEquals(null, pageSource.getNextSourcePage());
 
-        verify(sessionClient).openStream(eq(PATH), eq(11L), eq(64L), any(), any());
+        verify(sessionClient).openStream(eq(PATH), eq(11L), eq(256L), any(), any());
     }
 
     @Test
     void pageSourceKeepsFirstLineWhenSplitAlreadyStartsAtBoundary() throws IOException {
-        when(sessionClient.openStream(eq(PATH), eq(31L), eq(96L), any(), any())).thenAnswer(invocation ->
+        when(sessionClient.openStream(eq(PATH), eq(31L), eq(256L), any(), any())).thenAnswer(invocation ->
                 stream("\n" + """
                         {"event_id":2,"active":true}
                         {"event_id":3,"active":false}
@@ -319,7 +319,7 @@ class JsonTableFunctionTest {
                 List.of(JsonFormatSupport.ColumnType.BIGINT, JsonFormatSupport.ColumnType.BOOLEAN),
                 256,
                 64);
-        FileSplit split = new FileSplit(handle.selection().objects().getFirst(), "split-1", 32, 64, 96, false, false);
+        FileSplit split = new FileSplit(handle.selection().objects().getFirst(), 32, 64);
 
         ConnectorPageSource pageSource = function.createPageSource(mock(ConnectorSession.class), handle, split, allColumns(handle));
         SourcePage page = nextPage(pageSource);
@@ -348,8 +348,8 @@ class JsonTableFunctionTest {
                 List.of(JsonFormatSupport.ColumnType.BIGINT, JsonFormatSupport.ColumnType.BOOLEAN),
                 contentBytes,
                 (int) firstRecordBytes);
-        FileSplit firstSplit = new FileSplit(handle.selection().objects().getFirst(), "split-0", 0, firstRecordBytes, contentBytes, true, false);
-        FileSplit secondSplit = new FileSplit(handle.selection().objects().getFirst(), "split-1", firstRecordBytes, contentBytes, contentBytes, false, true);
+        FileSplit firstSplit = new FileSplit(handle.selection().objects().getFirst(), 0, firstRecordBytes);
+        FileSplit secondSplit = new FileSplit(handle.selection().objects().getFirst(), firstRecordBytes, contentBytes);
 
         int firstSplitRows = countRows(function.createPageSource(mock(ConnectorSession.class), handle, firstSplit, List.of()));
         int secondSplitRows = countRows(function.createPageSource(mock(ConnectorSession.class), handle, secondSplit, List.of()));
@@ -400,7 +400,7 @@ class JsonTableFunctionTest {
                 contentBytes,
                 (int) firstRecordBytes,
                 StandardCharsets.UTF_16LE);
-        FileSplit secondSplit = new FileSplit(handle.selection().objects().getFirst(), "split-1", firstRecordBytes, contentBytes, contentBytes, false, true);
+        FileSplit secondSplit = new FileSplit(handle.selection().objects().getFirst(), firstRecordBytes, contentBytes);
 
         int rows = countRows(function.createPageSource(mock(ConnectorSession.class), handle, secondSplit, List.of()));
 

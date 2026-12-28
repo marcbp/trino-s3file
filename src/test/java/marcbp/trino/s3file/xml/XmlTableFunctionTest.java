@@ -34,6 +34,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import static marcbp.trino.s3file.file.SplitPlannerTest.collectSplits;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -164,7 +165,7 @@ class XmlTableFunctionTest {
         assertEquals(Optional.empty(), handle.selection().objects().getFirst().versionIdRef());
         assertFalse(handle.options().emptyAsNull());
 
-        List<FileSplit> splits = handle.createSplits();
+        List<FileSplit> splits = collectSplits(handle.createSplits());
         assertEquals(1, splits.size());
         assertTrue(splits.get(0).isWholeFile());
 

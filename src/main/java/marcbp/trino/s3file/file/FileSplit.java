@@ -15,29 +15,32 @@ import static java.util.Objects.requireNonNull;
 @JsonAutoDetect(getterVisibility = NONE, isGetterVisibility = NONE)
 public record FileSplit(
         @JsonProperty("object") S3ObjectRef object,
-        @JsonProperty("id") String id,
         @JsonProperty("startOffset") long startOffset,
-        @JsonProperty("primaryEndOffset") long primaryEndOffset,
-        @JsonProperty("rangeEndExclusive") long rangeEndExclusive,
-        @JsonProperty("first") boolean first,
-        @JsonProperty("last") boolean last)
+        @JsonProperty("endOffset") long endOffset)
         implements ConnectorSplit {
     @JsonCreator
     public FileSplit {
         object = requireNonNull(object, "object is null");
-        id = requireNonNull(id, "id is null");
     }
 
     public static FileSplit forWholeFile(S3ObjectRef object) {
-        return new FileSplit(object, "split-0", 0, object.size(), object.size(), true, true);
+        return new FileSplit(object, 0, object.size());
     }
 
     public long primaryLength() {
-        return Math.max(0, primaryEndOffset - startOffset);
+        return Math.max(0, endOffset - startOffset);
+    }
+
+    public boolean first() {
+        return startOffset == 0;
+    }
+
+    public boolean last() {
+        return endOffset == object.size();
     }
 
     public boolean isWholeFile() {
-        return first && last && startOffset == 0 && rangeEndExclusive == primaryEndOffset;
+        return first() && last();
     }
 
     @Override

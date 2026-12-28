@@ -90,8 +90,7 @@ public final class ParquetTableFunction extends AbstractConnectorTableFunction {
                     throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "Duplicate Parquet column: " + name);
                 }
             }
-            var splits = selection.objects().stream().flatMap(object -> SplitPlanner.planSplits(object, size).stream()).toList();
-            var handle = new Handle(List.copyOf(names), List.copyOf(types), schema.getFieldCount(), TupleDomain.all(), splits);
+            var handle = new Handle(List.copyOf(names), List.copyOf(types), schema.getFieldCount(), TupleDomain.all(), selection, size);
             return TableFunctionAnalysis.builder().returnedType(Descriptor.descriptor(names, types)).handle(handle).build();
         }
         catch (IOException e) {
@@ -117,9 +116,14 @@ public final class ParquetTableFunction extends AbstractConnectorTableFunction {
                          @JsonProperty("types") List<Type> resolveColumnTypes,
                          @JsonProperty("dataCount") int dataCount,
                          @JsonProperty("predicate") TupleDomain<Integer> predicate,
-                         @JsonIgnore List<FileSplit> splits) implements RuntimeTableHandle {
+                         @JsonIgnore FileSelection selection,
+                         @JsonIgnore int splitSize) implements RuntimeTableHandle {
         public Handle withPredicate(TupleDomain<Integer> filter) {
-            return new Handle(columnNames, resolveColumnTypes, dataCount, filter, splits);
+            return new Handle(columnNames, resolveColumnTypes, dataCount, filter, selection, splitSize);
+        }
+
+        public SplitPlanner createSplits() {
+            return new SplitPlanner(selection.objects(), splitSize);
         }
 
         @Override

@@ -11,7 +11,7 @@ import marcbp.trino.s3file.S3FileColumnHandle;
 import marcbp.trino.s3file.file.Compression;
 import marcbp.trino.s3file.file.PageSettings;
 import marcbp.trino.s3file.file.S3ObjectRef;
-import marcbp.trino.s3file.file.SplitPlanner;
+import marcbp.trino.s3file.file.FileSelection;
 import marcbp.trino.s3file.s3.S3ClientBuilder;
 import org.apache.parquet.schema.MessageTypeParser;
 import org.junit.jupiter.api.Test;
@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 
 import static io.trino.spi.type.BigintType.BIGINT;
+import static marcbp.trino.s3file.file.SplitPlannerTest.collectSplits;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
@@ -66,13 +67,12 @@ class ParquetTableFunctionTest {
                     return new ByteArrayInputStream(file, start, end - start);
                 });
         var function = new ParquetTableFunction(mock(TypeManager.class), clients, 8192, PageSettings.DEFAULT);
-        var splits = SplitPlanner.planSplits(object, 8192);
         var handle = new ParquetTableFunction.Handle(List.of("id", "value"), List.of(BIGINT, BIGINT), 2,
-                TupleDomain.all(), splits);
+                TupleDomain.all(), new FileSelection(List.of(object), ""), 8192);
         var filtered = handle.withPredicate(TupleDomain.withColumnDomains(Map.of(0, Domain.singleValue(BIGINT, 3000L))));
         int rows = 0;
         int selected = 0;
-        for (var split : splits) {
+        for (var split : collectSplits(handle.createSplits())) {
             try (var source = function.createPageSource(session, handle, split, List.of())) {
                 while (!source.isFinished()) {
                     var page = source.getNextSourcePage();

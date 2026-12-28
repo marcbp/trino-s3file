@@ -34,6 +34,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.stream.IntStream;
 
+import static marcbp.trino.s3file.file.SplitPlannerTest.collectSplits;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -171,7 +172,7 @@ class CsvTableFunctionTest {
     void multilineCsvUsesOneWholeFileSplit() {
         CsvTableFunction.Handle handle = handle(List.of("c1", "c2"), true, true, 25 * 1024 * 1024L, 8 * 1024 * 1024);
 
-        List<FileSplit> splits = handle.createSplits();
+        List<FileSplit> splits = collectSplits(handle.createSplits());
 
         assertEquals(1, splits.size());
         assertTrue(splits.get(0).isWholeFile());
@@ -195,16 +196,16 @@ class CsvTableFunctionTest {
 
         assertTrue(handle.options().multiline());
         assertEquals(List.of("first\nname", "second"), handle.schema().columns());
-        assertTrue(handle.createSplits().get(0).isWholeFile());
+        assertTrue(collectSplits(handle.createSplits()).get(0).isWholeFile());
     }
 
     @Test
     void pageSourceKeepsBoundaryAlignedFirstRowOnNonInitialSplit() throws IOException {
-        when(sessionClient.openStream(eq(PATH), eq(9L), eq(40L), any(), any())).thenAnswer(invocation ->
+        when(sessionClient.openStream(eq(PATH), eq(9L), eq(128L), any(), any())).thenAnswer(invocation ->
                 stream("\n3;4\n5;6\n", StandardCharsets.UTF_8));
 
         CsvTableFunction.Handle handle = handle(List.of("c1", "c2"), false, false, 128, 32);
-        FileSplit split = new FileSplit(handle.selection().objects().getFirst(), "split-1", 10, 20, 40, false, false);
+        FileSplit split = new FileSplit(handle.selection().objects().getFirst(), 10, 20);
 
         ConnectorPageSource pageSource = function.createPageSource(mock(ConnectorSession.class), handle, split, allColumns(handle));
         SourcePage page = nextPage(pageSource);

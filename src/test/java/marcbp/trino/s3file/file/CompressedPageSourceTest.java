@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.stream.Stream;
 
+import static marcbp.trino.s3file.file.SplitPlannerTest.collectSplits;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
@@ -58,7 +59,7 @@ class CompressedPageSourceTest {
                         new XmlTableFunction.XmlOptions("row", false));
                 default -> throw new AssertionError(format);
             };
-            var splits = handle.createSplits();
+            var splits = collectSplits(handle.createSplits());
             assertEquals(1, splits.size(), "Compression must prevent byte-range splitting");
             var mapper = new ObjectMapper();
             String json = mapper.writeValueAsString(handle);

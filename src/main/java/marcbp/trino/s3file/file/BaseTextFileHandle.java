@@ -121,13 +121,10 @@ public abstract class BaseTextFileHandle implements RuntimeTableHandle {
         return CharsetUtils.resolve(scan.charsetName());
     }
 
-    public final List<FileSplit> createSplits() {
-        // UTF-16 derives byte order from the file BOM; independent ranges lack that context.
-        return selection().objects().stream()
-                .flatMap(object -> (splittable() && !StandardCharsets.UTF_16.equals(charset()) && object.compression() == Compression.NONE
-                        ? SplitPlanner.planSplits(object, scan.splitSizeBytes())
-                        : List.of(FileSplit.forWholeFile(object))).stream())
-                .toList();
+    public final SplitPlanner createSplits() {
+        // Independent ranges cannot infer UTF-16 byte order from the file BOM.
+        boolean ranges = splittable() && !StandardCharsets.UTF_16.equals(charset());
+        return new SplitPlanner(selection().objects(), ranges ? scan.splitSizeBytes() : Long.MAX_VALUE);
     }
 
     protected boolean splittable() {

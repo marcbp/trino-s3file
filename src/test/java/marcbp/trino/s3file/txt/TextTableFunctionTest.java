@@ -41,6 +41,7 @@ import java.util.Optional;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
+import static marcbp.trino.s3file.file.SplitPlannerTest.collectSplits;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -120,11 +121,11 @@ class TextTableFunctionTest {
 
     @Test
     void pageSourceSkipsPartialFirstRecordOnNonInitialSplit() throws IOException {
-        when(sessionClient.openStream(eq(PATH), eq(4L), eq(40L), any(), any())).thenAnswer(invocation ->
+        when(sessionClient.openStream(eq(PATH), eq(4L), eq(128L), any(), any())).thenAnswer(invocation ->
                 stream("xa;bravo;charlie;", StandardCharsets.UTF_8));
 
         TextTableFunction.Handle handle = handle(";", 128, 32, StandardCharsets.UTF_8, null, null);
-        FileSplit split = new FileSplit(handle.selection().objects().getFirst(), "split-1", 5, 20, 40, false, false);
+        FileSplit split = new FileSplit(handle.selection().objects().getFirst(), 5, 20);
 
         ConnectorPageSource pageSource = function.createPageSource(mock(ConnectorSession.class), handle, split, allColumns(handle));
         SourcePage page = nextPage(pageSource);
@@ -135,16 +136,16 @@ class TextTableFunctionTest {
         assertEquals(null, pageSource.getNextSourcePage());
 
         verify(sessionClient, never()).readBytes(any(), anyLong(), any(), any(), any());
-        verify(sessionClient).openStream(eq(PATH), eq(4L), eq(40L), any(), any());
+        verify(sessionClient).openStream(eq(PATH), eq(4L), eq(128L), any(), any());
     }
 
     @Test
     void pageSourceKeepsFirstRecordWhenSplitStartsAfterDelimiter() throws IOException {
-        when(sessionClient.openStream(eq(PATH), eq(5L), eq(40L), any(), any())).thenAnswer(invocation ->
+        when(sessionClient.openStream(eq(PATH), eq(5L), eq(128L), any(), any())).thenAnswer(invocation ->
                 stream(";bravo;charlie;", StandardCharsets.UTF_8));
 
         TextTableFunction.Handle handle = handle(";", 128, 32, StandardCharsets.UTF_8, null, null);
-        FileSplit split = new FileSplit(handle.selection().objects().getFirst(), "split-1", 6, 20, 40, false, false);
+        FileSplit split = new FileSplit(handle.selection().objects().getFirst(), 6, 20);
 
         ConnectorPageSource pageSource = function.createPageSource(mock(ConnectorSession.class), handle, split, allColumns(handle));
         SourcePage page = nextPage(pageSource);
@@ -168,8 +169,8 @@ class TextTableFunctionTest {
                 new ByteArrayInputStream(Arrays.copyOfRange(contentBytes, (int) boundary - 1, contentBytes.length)));
 
         TextTableFunction.Handle handle = handle("\n", contentBytes.length, (int) boundary, StandardCharsets.UTF_8, null, null);
-        FileSplit first = new FileSplit(handle.selection().objects().getFirst(), "split-0", 0, boundary, contentBytes.length, true, false);
-        FileSplit second = new FileSplit(handle.selection().objects().getFirst(), "split-1", boundary, contentBytes.length, contentBytes.length, false, true);
+        FileSplit first = new FileSplit(handle.selection().objects().getFirst(), 0, boundary);
+        FileSplit second = new FileSplit(handle.selection().objects().getFirst(), boundary, contentBytes.length);
 
         ConnectorPageSource firstSource = function.createPageSource(mock(ConnectorSession.class), handle, first, allColumns(handle));
         ConnectorPageSource secondSource = function.createPageSource(mock(ConnectorSession.class), handle, second, allColumns(handle));
@@ -203,8 +204,8 @@ class TextTableFunctionTest {
 
         assertEquals(expected, readRows(handle, List.of(FileSplit.forWholeFile(object))), "whole-file reference");
         assertEquals(expected, readRows(handle, List.of(
-                new FileSplit(object, "first", 0, boundary, data.length, true, false),
-                new FileSplit(object, "last", boundary, data.length, data.length, false, true))));
+                new FileSplit(object, 0, boundary),
+                new FileSplit(object, boundary, data.length))));
     }
 
     private static Stream<Arguments> splitBoundaries() {
@@ -225,7 +226,7 @@ class TextTableFunctionTest {
                         new S3ObjectRef(PATH, data.length, null, null, Compression.NONE),
                         new S3ObjectRef("s3://bucket/second.txt", data.length, null, null, Compression.NONE)), ""),
                 new ScanSettings(1, PageSettings.DEFAULT, "UTF-16"), new TextTableFunction.TextOptions("\n"));
-        var splits = handle.createSplits();
+        var splits = collectSplits(handle.createSplits());
         assertEquals(2, splits.size());
         assertTrue(splits.stream().allMatch(FileSplit::isWholeFile));
         assertEquals(List.of("é", "終", "é", "終"), readRows(handle, splits));

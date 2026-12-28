@@ -18,7 +18,6 @@ import io.trino.spi.transaction.IsolationLevel;
 import io.trino.spi.type.TypeManager;
 import marcbp.trino.s3file.csv.CsvTableFunction;
 import marcbp.trino.s3file.file.BaseTextFileHandle;
-import marcbp.trino.s3file.file.FileSplit;
 import marcbp.trino.s3file.json.JsonTableFunction;
 import marcbp.trino.s3file.list.BucketsTableFunction;
 import marcbp.trino.s3file.list.ListingSplit;
@@ -118,9 +117,8 @@ public final class S3FileConnector implements Connector {
 
         private ConnectorSplitSource getSplitsForHandle(Object handle) {
             return switch (handle) {
-                case ParquetTableFunction.Handle parquet -> new FixedSplitSource(parquet.splits());
-                case BaseTextFileHandle fileHandle -> fixedFileSplits(fileHandle.createSplits(),
-                        fileHandle.format(), fileHandle.selection().objects().size());
+                case ParquetTableFunction.Handle parquet -> parquet.createSplits();
+                case BaseTextFileHandle fileHandle -> fileHandle.createSplits();
                 case ObjectsTableFunction.Handle objectsHandle -> {
                     LOG.info("Providing 1 objects split for %s", objectsHandle.path());
                     yield new FixedSplitSource(List.of(ListingSplit.INSTANCE));
@@ -131,11 +129,6 @@ public final class S3FileConnector implements Connector {
                 }
                 default -> throw new IllegalArgumentException("Unexpected handle type: " + handle.getClass().getName());
             };
-        }
-
-        private ConnectorSplitSource fixedFileSplits(List<FileSplit> splits, String format, int objectCount) {
-            LOG.info("Providing %s %s split(s) for %s object(s)", splits.size(), format, objectCount);
-            return new FixedSplitSource(splits);
         }
     }
 }

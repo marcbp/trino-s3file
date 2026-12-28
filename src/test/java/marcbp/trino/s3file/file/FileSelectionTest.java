@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.stream.IntStream;
 
+import static marcbp.trino.s3file.file.SplitPlannerTest.collectSplits;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -32,7 +33,7 @@ class FileSelectionTest {
         var large = new TextTableFunction.Handle(new FileSelection(objects, "_path"), scan, options);
         var mapper = new ObjectMapper();
         assertEquals(mapper.writeValueAsString(small), mapper.writeValueAsString(large));
-        assertEquals(40_000, large.createSplits().size());
+        assertEquals(40_000, collectSplits(large.createSplits()).size());
         var worker = mapper.readValue(mapper.writeValueAsBytes(large), TextTableFunction.Handle.class);
         assertEquals(large.columnNames(), worker.columnNames());
         assertEquals(large.options(), worker.options());
@@ -58,7 +59,7 @@ class FileSelectionTest {
 
         var handle = new TextTableFunction.Handle(selection, new ScanSettings(4, new PageSettings(10, 1024), "UTF-8"),
                 new TextTableFunction.TextOptions("\n"));
-        var splits = handle.createSplits();
+        var splits = collectSplits(handle.createSplits());
         assertEquals(5, splits.size());
         assertEquals(List.of(0L, 4L, 8L, 0L, 4L), splits.stream().map(FileSplit::startOffset).toList());
         assertEquals(List.of(a.path(), a.path(), a.path(), b.path(), b.path()), splits.stream().map(s -> s.object().path()).toList());
@@ -217,8 +218,9 @@ class FileSelectionTest {
         assertEquals(selection, mapper.readValue(mapper.writeValueAsBytes(selection), FileSelection.class));
         var handle = new TextTableFunction.Handle(selection, new ScanSettings(4, new PageSettings(10, 1024), "UTF-8"),
                 new TextTableFunction.TextOptions("\n"));
-        assertEquals(4, handle.createSplits().size());
-        assertTrue(handle.createSplits().getLast().isWholeFile());
+        var splits = collectSplits(handle.createSplits());
+        assertEquals(4, splits.size());
+        assertTrue(splits.getLast().isWholeFile());
         for (String mode : List.of("none", "gzip")) {
             var forced = FileSelection.resolve(client, "s3://bucket/*", Map.of("COMPRESSION",
                     new ScalarArgument(VarcharType.VARCHAR, Slices.utf8Slice(mode))));

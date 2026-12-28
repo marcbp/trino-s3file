@@ -184,8 +184,6 @@ FROM TABLE(
 - `encoding` (optional, default `'UTF-8'`): character set for decoding the file.
 - `split_size` (optional, default connector value `'32MB'`): target split size for distributed reads.
 
-The function returns all values as `VARCHAR`; cast in SQL as needed.
-
 **Example input** (`docker/examples/data.csv`)
 
 ```csv
@@ -337,7 +335,7 @@ FROM TABLE(s3file.csv.load(
 WHERE _error IS NOT NULL;
 ```
 
-`_error` contains `code`, `column_name`, `message` and `raw`.  S3 read failures and malformed XML documents stop the query in every mode.
+`_error` contains `code`, `column_name`, `message` and `raw`. S3 read failures, invalid headers and malformed XML documents stop the query in every mode. If no usable record is available for schema inference, provide `columns` to capture rejected data rows.
 
 ## Read multiple files
 

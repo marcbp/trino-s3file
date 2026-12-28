@@ -156,7 +156,7 @@ public abstract class AbstractTextFilePageSource<H extends BaseTextFileHandle, T
     protected final InputStream openStream(long start) throws IOException {
         alignmentBytes = split.startOffset() - start;
         input = FileInput.open(sessionClient, split.object(), start,
-                split.isWholeFile() ? null : split.rangeEndExclusive());
+                split.isWholeFile() ? null : split.object().size());
         return input;
     }
 
