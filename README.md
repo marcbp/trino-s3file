@@ -3,7 +3,7 @@
 [![Tests](https://github.com/marcbp/trino-s3file/actions/workflows/tests.yml/badge.svg)](https://github.com/marcbp/trino-s3file/actions/workflows/tests.yml)
 [![Trino 484](https://img.shields.io/badge/Trino-484-DD00A1)](https://trino.io/docs/484/)
 
-A Trino connector for ad-hoc exploration, validation, or lightweight ingestion of JSON, CSV, TXT, XML and Parquet files on S3:
+A Trino connector for ad-hoc exploration, validation, or lightweight ingestion of JSON, Parquet, Avro, XML, CSV and TXT files on S3:
 
 - **Schema on read**: infer columns or explicitly declare their names and SQL types.
 - **Parameterized table functions**: pass parsing tweaks per query without redeploying.
@@ -72,21 +72,42 @@ FROM TABLE(
 
 The file footer supplies the schema. Parquet supports internal compression such as Snappy, Gzip and Zstd.
 
-| Parquet field | Trino type |
-| --- | --- |
-| Boolean, signed integer, float, double, decimal | Corresponding SQL type, up to 38 decimal digits |
-| Unsigned integer (8, 16, 32, 64 bits) | `SMALLINT`, `INTEGER`, `BIGINT`, `DECIMAL(20,0)` respectively |
-| String, enum, UUID, JSON, float16 | `VARCHAR`, `VARCHAR`, `UUID`, `JSON`, `REAL` respectively |
-| Date, time, timestamp | `DATE`, `TIME`, `TIMESTAMP` (`WITH TIME ZONE` for UTC-adjusted timestamps) |
-| List or repeated primitive, map, struct | `ARRAY`, `MAP`, `ROW` with nested fields |
-| Unshredded variant (metadata and value) | `VARIANT` |
-| Binary, BSON, interval, geometry, geography | `VARBINARY` containing the encoded bytes |
+Most Parquet types map naturally to Trino types.
+
+- Unsigned integers (8, 16, 32 and 64 bits) map to `SMALLINT`, `INTEGER`, `BIGINT` and `DECIMAL(20,0)`, respectively.
+- UTC-adjusted timestamps map to `TIMESTAMP WITH TIME ZONE`, local timestamps to `TIMESTAMP`, and legacy `INT96` to `TIMESTAMP(9)`.
+- Enums map to `VARCHAR` and `FLOAT16` to `REAL`.
+- BSON, intervals, geometry and geography retain their encoded bytes as `VARBINARY`.
 
 Unsupported fields such as shredded variants or decimals wider than 38 digits appear as `VARBINARY` during planning.
 Selecting one raises an error. Select supported columns explicitly or use `count(*)` to skip those fields.
 
 Workers read the projected columns and use filter statistics to skip row groups. An unfiltered `count(*)` uses footer metadata.
 Each row group belongs to the split containing its start.
+
+## Load Avro files
+
+```sql
+SELECT *
+FROM TABLE(
+    s3file.avro.load(
+        path => 's3://mybucket/events.avro'
+    )
+);
+```
+
+- `path` (required): exact S3 path or glob selecting Avro Object Container Files with a record schema.
+- `split_size` (optional, default connector value `'32MB'`): target split size for distributed reads. Synchronization markers keep each block on one split.
+
+The file header supplies the schema. Supported block codecs are null (uncompressed), Deflate, Snappy, Bzip2, XZ and Zstandard.
+
+Most Avro types map naturally to Trino types.
+
+- Enums map to `VARCHAR`. Unannotated `bytes` and `fixed` fields map to `VARBINARY`.
+- `timestamp-millis` and `timestamp-micros` map to `TIMESTAMP(3)` and `TIMESTAMP(6)` without time zone.
+- Unions with one non-null branch use that branch's type. For multiple non-null branches, the connector returns a tagged `ROW`. For example, `["null", "string", "long"]` maps to `ROW(tag TINYINT, field0 VARCHAR, field1 BIGINT)`. The tag counts non-null branches from zero. A null branch returns SQL `NULL`.
+
+Recursive schemas and raw Avro messages without a container header are unsupported.
 
 ## Load XML files
 
@@ -353,6 +374,7 @@ FROM TABLE(s3file.json.load(path => 's3://mybucket/events/**/*.jsonl'));
 - `_path` contains the source S3 path. Rename it with `path_column => 'source_file'` or disable it with `path_column => ''`.
 - For text formats without an explicit schema, one schema is inferred from the first usable file in key order, skipping empty files, then applied to all files without merging. Missing JSON/XML fields become NULL. Incompatible rows follow `on_error`.
 - For Parquet, the first file supplies the schema. All matching files must have the same column names, order and mapped SQL types.
+- For Avro, the first file in key order supplies the reader schema. Avro resolves projected fields by name, applies compatible type promotions and uses reader defaults for missing fields. Extra fields are ignored.
 - Selection defaults to at most 10,000 files, configurable with the catalog property `s3.max-glob-files`; no matches fail the query. Each file retains its own splits, with one split per file for XML and multiline CSV.
 
 The listing is not transactional: concurrent additions or deletions can affect the selection, and changes to selected objects can fail the query.
@@ -393,7 +415,7 @@ s3.max-connections-per-worker=10
 s3.connection-acquisition-timeout-s=60
 ```
 
-`split_size` on `txt.load`, `csv.load`, `json.load` and `parquet.load` overrides this value per query. `xml.load` still reads whole files and does not parallelize a single object across workers.
+`split_size` on `txt.load`, `csv.load`, `json.load`, `parquet.load` and `avro.load` overrides this value per query. `xml.load` still reads whole files and does not parallelize a single object across workers.
 
 `s3.page-batch-size` controls the maximum initial row capacity of output pages. `s3.page-target-size-mb` limits the bytes scanned before returning a page; larger values reduce page overhead but increase per-driver memory and cancellation latency. If omitted, they default to `1024` rows and `8` MiB. `s3.max-connections-per-worker` controls the S3 client connection pool size per worker. Increase it when concurrent splits start waiting for an available connection. `s3.connection-acquisition-timeout-s` sets how long the client waits for a free connection before failing the request. If omitted, the connector uses `5` connections per worker and a `5` minute acquisition timeout.
 

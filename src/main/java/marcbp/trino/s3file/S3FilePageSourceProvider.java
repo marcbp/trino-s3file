@@ -9,6 +9,7 @@ import io.trino.spi.connector.ConnectorTableCredentials;
 import io.trino.spi.connector.ConnectorTableHandle;
 import io.trino.spi.connector.DynamicFilter;
 import io.trino.spi.connector.ConnectorTransactionHandle;
+import marcbp.trino.s3file.avro.AvroTableFunction;
 import marcbp.trino.s3file.csv.CsvTableFunction;
 import marcbp.trino.s3file.file.FileSplit;
 import marcbp.trino.s3file.json.JsonTableFunction;
@@ -23,6 +24,7 @@ import java.util.List;
 import java.util.Optional;
 
 final class S3FilePageSourceProvider implements ConnectorPageSourceProvider {
+    private final AvroTableFunction avroTableFunction;
     private final CsvTableFunction csvTableFunction;
     private final TextTableFunction textTableFunction;
     private final JsonTableFunction jsonTableFunction;
@@ -38,7 +40,9 @@ final class S3FilePageSourceProvider implements ConnectorPageSourceProvider {
             ObjectsTableFunction objectsTableFunction,
             BucketsTableFunction bucketsTableFunction,
             XmlTableFunction xmlTableFunction,
-            ParquetTableFunction parquetTableFunction) {
+            ParquetTableFunction parquetTableFunction,
+            AvroTableFunction avroTableFunction) {
+        this.avroTableFunction = avroTableFunction;
         this.parquetTableFunction = parquetTableFunction;
         this.csvTableFunction = csvTableFunction;
         this.textTableFunction = textTableFunction;
@@ -62,6 +66,8 @@ final class S3FilePageSourceProvider implements ConnectorPageSourceProvider {
                 .toList();
 
         return switch (table) {
+            case AvroTableFunction.Handle avro ->
+                    avroTableFunction.createPageSource(session, avro, requireFileSplit(split), projectedColumns);
             case CsvTableFunction.Handle csvHandle ->
                     csvTableFunction.createPageSource(session, csvHandle, requireFileSplit(split), projectedColumns);
             case TextTableFunction.Handle textHandle ->

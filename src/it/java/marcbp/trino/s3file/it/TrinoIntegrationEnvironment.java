@@ -383,7 +383,7 @@ final class TrinoIntegrationEnvironment implements AutoCloseable {
         putObject(key, body.getBytes(StandardCharsets.UTF_8));
     }
 
-    private void putObject(String key, byte[] body) {
+    void putObject(String key, byte[] body) {
         s3Client.putObject(
                 PutObjectRequest.builder().bucket(BUCKET).key(key).build(),
                 RequestBody.fromBytes(body));
