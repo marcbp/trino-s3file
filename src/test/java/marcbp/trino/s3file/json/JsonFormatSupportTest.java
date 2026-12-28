@@ -42,6 +42,15 @@ class JsonFormatSupportTest {
     }
 
     @Test
+    void inferenceRejectsMultipleObjectsOnOneLine() throws Exception {
+        String input = "{\"bad\":1} {\"bad\":2}\n{\"id\":3}\n";
+        assertThrows(TrinoException.class, () -> JsonFormatSupport.inferColumns(
+                new BufferedReader(new StringReader(input)), "source", 1, true));
+        var schema = JsonFormatSupport.inferColumns(new BufferedReader(new StringReader(input)), "source", 1, false);
+        assertEquals(List.of("id"), schema.names());
+    }
+
+    @Test
     void parseObjectValidatesJsonContent() {
         assertThrows(TrinoException.class, () -> JsonFormatSupport.parseObject("[1,2,3]", "source"));
     }

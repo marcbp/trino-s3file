@@ -36,7 +36,9 @@ import java.util.Optional;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -56,6 +58,21 @@ class JsonTableFunctionTest {
         reset(s3ClientBuilder, sessionClient);
         when(s3ClientBuilder.forSession(any(ConnectorSession.class))).thenReturn(sessionClient);
         doNothing().when(sessionClient).close();
+    }
+
+    @Test
+    void rejectedRowsExhaustThePageBudgetWithoutEndingTheScan() throws IOException {
+        String input = "bad\n{\"id\":1}\n";
+        when(sessionClient.openStream(eq(PATH), eq(0L), any(), any(), any())).thenReturn(stream(input, StandardCharsets.UTF_8));
+        var object = new S3ObjectRef(PATH, input.length(), null, null, Compression.NONE);
+        var handle = new JsonTableFunction.Handle(new FileSelection(List.of(object), ""),
+                new ScanSettings(32, new PageSettings(100, 4), "UTF-8", ScanSettings.ErrorMode.SKIP),
+                new JsonTableFunction.JsonSchema(List.of("id"), List.of(JsonFormatSupport.ColumnType.BIGINT)));
+        try (var source = function.createPageSource(mock(ConnectorSession.class), handle, FileSplit.forWholeFile(object), allColumns(handle))) {
+            assertNull(source.getNextSourcePage());
+            assertFalse(source.isFinished());
+            assertEquals(1L, BigintType.BIGINT.getObjectValue(nextPage(source).getBlock(0), 0));
+        }
     }
 
     @Test

@@ -273,9 +273,15 @@ public final class CsvTableFunction extends AbstractConnectorTableFunction {
                 var text = raw == null ? null : new StringBuilder(raw);
                 Collections.addAll(fields, values);
                 do {
-                    var next = readLine().orElseThrow(() -> new IllegalArgumentException("Unterminated CSV record at end of input"));
-                    String continuation = next.value(charset);
-                    bytesConsumed += next.bytesConsumed();
+                    var next = readLine();
+                    if (next.isEmpty()) {
+                        return new RecordReadResult.Reject<>(new TrinoException(StandardErrorCode.INVALID_FUNCTION_ARGUMENT,
+                                "Unterminated CSV record at end of " + split.object().path()),
+                                bytesConsumed, text == null ? null : text.toString());
+                    }
+                    var part = next.orElseThrow();
+                    String continuation = part.value(charset);
+                    bytesConsumed += part.bytesConsumed();
                     blank &= continuation.isBlank();
                     if (text != null) {
                         text.append('\n').append(continuation);

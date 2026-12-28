@@ -42,6 +42,15 @@ class ErrorHandlingIT extends TrinoIntegrationTest {
     }
 
     @Test
+    void unfinishedMultilineRecordRespectsErrorMode() throws Exception {
+        String from = " FROM TABLE(s3file.csv.load(path => 's3://mybucket/reject/unfinished.csv', multiline => true, on_error => '%s'))";
+        assertThrows(AssertionError.class, () -> environment.query("SELECT *" + from.formatted("fail")));
+        assertEquals(List.of(List.of("1")), environment.query("SELECT id" + from.formatted("skip")));
+        assertEquals(List.of(Arrays.asList(null, "INVALID_RECORD", "2;\"hello\nworld")),
+                environment.query("SELECT id, _error.code, _error.raw" + from.formatted("capture") + " WHERE _error IS NOT NULL"));
+    }
+
+    @Test
     void capturePreservesTheEntireMultilineCsvRecord() throws Exception {
         assertEquals(List.of(List.of("1;\"hello\nfrom two physical lines\"")), environment.query("""
                 SELECT _error.raw

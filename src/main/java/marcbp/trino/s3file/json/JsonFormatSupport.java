@@ -5,6 +5,7 @@ import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.JsonToken;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -80,7 +81,7 @@ public final class JsonFormatSupport {
 
     public static ObjectNode parseObject(String json, String path) {
         try {
-            JsonNode node = OBJECT_MAPPER.readTree(json);
+            JsonNode node = OBJECT_MAPPER.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(json);
             if (!(node instanceof ObjectNode objectNode)) {
                 throw new TrinoException(INVALID_FUNCTION_ARGUMENT, "JSON row must be an object in " + path);
             }

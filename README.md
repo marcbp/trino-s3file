@@ -184,6 +184,8 @@ FROM TABLE(
 - `encoding` (optional, default `'UTF-8'`): character set for decoding the file.
 - `split_size` (optional, default connector value `'32MB'`): target split size for distributed reads.
 
+With `multiline => true`, an unclosed quoted field consumes the rest of the file as one invalid record. [`on_error`](#handle-row-errors) controls how that record is handled.
+
 **Example input** (`docker/examples/data.csv`)
 
 ```csv

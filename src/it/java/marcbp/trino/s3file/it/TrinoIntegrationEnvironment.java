@@ -251,6 +251,7 @@ final class TrinoIntegrationEnvironment implements AutoCloseable {
         complete[complete.length - 8] ^= 1;
         putObject("gzip/errors/crc.gz", complete);
         putObject("gzip/errors/header.gz", "not gzip");
+        putObject("reject/unfinished.csv", "id;comment\n1;ok\n2;\"hello\nworld");
         putObject("multiline.csv", "id;comment\n1;\"hello\nfrom two physical lines\"\n2;plain\n");
     }
 

@@ -200,9 +200,9 @@ public abstract class AbstractTextFilePageSource<H extends BaseTextFileHandle, T
             while (!finished && !page.isFull() && (split.last() || bytesWithinPrimary < primaryLength)) {
                 if (append(page, readNextRecord())) {
                     completedPositions++;
-                    if (pageInputBytes() - start >= handle.scan().page().targetSizeBytes()) {
-                        break;
-                    }
+                }
+                if (!finished && pageInputBytes() - start >= handle.scan().page().targetSizeBytes()) {
+                    break;
                 }
             }
             if (!split.last() && bytesWithinPrimary >= primaryLength) {
